@@ -108,6 +108,11 @@ func (s Responses) CommitEvent(ctx context.Context, e core.Event, in core.EventI
 	preservePublishedDesign(e, set)
 	if e.PublishedAt != nil && (!e.StartAt.Equal(in.StartAt) || e.TimeZone != in.TimeZone) {
 		set["dateChange"] = core.EventDateChange{Revision: e.ResponseVersion + 1, StartAt: e.StartAt, TimeZone: e.TimeZone}
+		if e.PaymentStatus == "paid" && in.DateNoticeConfirmed {
+			set["dateNoticePendingAt"] = now.UTC()
+		} else if e.DateNoticePendingAt != nil {
+			set["dateNoticePendingAt"] = nil
+		}
 	}
 	next := e
 	next.Title, next.Description, next.Template, next.TemplateID = in.Title, in.Description, in.Template, in.TemplateID

@@ -48,7 +48,7 @@ func (s *server) replyConversation(w http.ResponseWriter, r *http.Request) {
 		}
 		replyTo = original.ProviderID
 	}
-	message, err := s.sendGuestText(r.Context(), e, g, config, in.RequestID, u.ID, strings.TrimSpace(in.Text), replyTo)
+	message, err := s.sendGuestText(r.Context(), e, g, config, in.RequestID, u.ID, strings.TrimSpace(in.Text), replyTo, false)
 	if errors.Is(err, errMessageConflict) {
 		bad(w, 409, "Este envío ya está registrado con otro contenido.")
 		return
@@ -67,7 +67,7 @@ func inboxSendReady(config wazendSettings) bool {
 	return err == nil && base.Scheme == "https" && base.Host != "" && config.ready()
 }
 
-func (s *server) sendGuestText(ctx context.Context, e core.Event, g core.Guest, config wazendSettings, requestID, sender, text, replyTo string) (core.InboxMessage, error) {
+func (s *server) sendGuestText(ctx context.Context, e core.Event, g core.Guest, config wazendSettings, requestID, sender, text, replyTo string, linkPreview bool) (core.InboxMessage, error) {
 	now := time.Now().UTC()
 	m := core.InboxMessage{
 		ID: messageIdentity(e.ID, requestID), EventID: e.ID, GuestID: g.ID,
@@ -93,6 +93,9 @@ func (s *server) sendGuestText(ctx context.Context, e core.Event, g core.Guest, 
 	}
 	if replyTo != "" {
 		payload["reply_to"] = replyTo
+	}
+	if linkPreview {
+		payload["linkPreview"], payload["linkPreviewHighQuality"] = true, true
 	}
 	m.ProviderID, m.Delivery = postInvitationMessage(ctx, strings.TrimSuffix(config.Base, "/")+"/api/sendText", config.Key, payload)
 	if m.Delivery == "unknown" {

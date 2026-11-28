@@ -29,6 +29,7 @@ func (s *server) processCampaignMessage(parent context.Context) {
 	defer cancel()
 	repo := mongostore.MessageCampaigns{DB: s.db}
 	now := time.Now().UTC()
+	s.queueAutomaticDateNotice(ctx, repo, now)
 	stale, recipient, err := repo.Stale(ctx, now.Add(-2*time.Minute))
 	if err == nil {
 		outcome := "uncertain"
@@ -97,7 +98,7 @@ func (s *server) deliverCampaignMessage(ctx context.Context, campaign core.Messa
 		}
 		content += "\n\nhttps://" + host + guestInvitationPath(g)
 	}
-	m, err := s.sendGuestText(ctx, e, g, config, campaign.RequestID(g.ID), campaign.Sender, content, "")
+	m, err := s.sendGuestText(ctx, e, g, config, campaign.RequestID(g.ID), campaign.Sender, content, "", campaign.Kind == "date_change")
 	if err != nil {
 		return ""
 	}

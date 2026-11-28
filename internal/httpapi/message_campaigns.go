@@ -70,13 +70,17 @@ func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := messageIdentity(e.ID, "campaign:"+in.RequestID)
 	if in.Kind == "date_change" {
-		id = messageIdentity(e.ID, fmt.Sprintf("date-change:%d:%d:%s", in.Revision, e.StartAt.UnixMilli(), e.TimeZone))
+		id = dateNoticeID(e, in.Revision)
 	}
 	if existing, found, err := repo.Find(ctx, e.ID, id); err != nil {
 		bad(w, 500, "No pudimos consultar el envío grupal.")
 		return
 	} else if found {
 		replyCampaign(w, existing, in)
+		return
+	}
+	if in.Kind == "date_change" && e.DateNoticePendingAt != nil {
+		bad(w, 409, "El aviso de la nueva fecha se está preparando automáticamente.")
 		return
 	}
 	cur, err := s.db.Collection("guests").Find(ctx, filter, options.Find().SetProjection(bson.M{"_id": 1}).SetLimit(10001))
@@ -124,6 +128,10 @@ func currentDateNotice(e core.Event, revision int64, start time.Time, zone strin
 		current = e.DateChange.Revision
 	}
 	return e.PublishedAt != nil && !e.StartAt.IsZero() && current == revision && start.Equal(e.StartAt) && zone == e.TimeZone
+}
+
+func dateNoticeID(e core.Event, revision int64) string {
+	return messageIdentity(e.ID, fmt.Sprintf("date-change:%d:%d:%s", revision, e.StartAt.UnixMilli(), e.TimeZone))
 }
 
 func dateNoticeText(e core.Event) string {

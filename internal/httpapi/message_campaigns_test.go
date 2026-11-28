@@ -25,7 +25,8 @@ func TestCampaignSendsPrivateDateNoticeOnceAndPreservesInvitation(t *testing.T) 
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	e := core.Event{ID: "event", Kind: "wedding", OwnerID: u.ID, PaymentStatus: "paid", PublishedAt: &now,
 		Title: "Ana y Sol", Slug: "ana-y-sol", StartAt: now.AddDate(0, 1, 0), TimeZone: "America/Bogota",
-		DateChange: &core.EventDateChange{Revision: 3, StartAt: now.AddDate(0, 0, 15)}}
+		ResponseVersion: 3,
+		DateChange:      &core.EventDateChange{Revision: 3, StartAt: now.AddDate(0, 0, 15)}}
 	g := core.Guest{ID: "invited", EventID: e.ID, Phone: "+51999111222", InviteToken: strings.Repeat("a", 48),
 		SentAt: &now, InvitationMessageID: "original-poll"}
 	if _, err := db.Collection("users").InsertOne(ctx, u); err != nil {
@@ -90,5 +91,51 @@ func TestCampaignSendsPrivateDateNoticeOnceAndPreservesInvitation(t *testing.T) 
 	if err = db.Collection("guests").FindOne(ctx, bson.M{"_id": g.ID}).Decode(&saved); err != nil ||
 		saved.InvitationMessageID != g.InvitationMessageID || saved.SentAt == nil || !saved.SentAt.Equal(now) {
 		t.Fatalf("original invitation changed: %+v, %v", saved, err)
+	}
+
+	nextDate := e.StartAt.AddDate(0, 0, 7)
+	in := core.EventInput{
+		Kind: e.Kind, Slug: e.Slug, Title: e.Title, StartAt: nextDate, TimeZone: e.TimeZone,
+		Template: "classic", DesignMode: "flyer", TemplateID: "wedding-blank", AccentColor: "#79432d",
+		Organizer: "Ana", Location: "Bogotá", MapURL: "https://maps.google.com/",
+		CapacityUnlimited: true, DateNoticeConfirmed: true,
+	}
+	if err := s.responses().UpdateEvent(ctx, e.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	repo := mongostore.MessageCampaigns{DB: db}
+	pending, err := repo.PendingDateNotice(ctx)
+	if err != nil || pending.DateChange == nil || pending.DateChange.Revision != 4 || !pending.StartAt.Equal(nextDate) {
+		t.Fatalf("date save did not persist its automatic notice: %+v, %v", pending.DateChange, err)
+	}
+	later := pending.DateNoticePendingAt.Add(time.Minute)
+	if _, err = db.Collection("guests").UpdateByID(ctx, "waiting", bson.M{"$set": bson.M{"sentAt": later}}); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		workers.Go(func() { s.processCampaignMessage(ctx) })
+	}
+	workers.Wait()
+	if len(payloads) != 1 {
+		t.Fatalf("automatic notice should send once to guests invited before the edit, got %d sends", len(payloads))
+	}
+	payload = <-payloads
+	if payload["chatId"] != "51999111222@c.us" || !strings.Contains(payload["text"].(string), guestEventDate(nextDate, e.TimeZone)) {
+		t.Fatalf("incorrect automatic notice: %+v", payload)
+	}
+	if err := s.responses().UpdateEvent(ctx, e.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	s.processCampaignMessage(ctx)
+	if len(payloads) != 0 {
+		t.Fatal("saving the same date created another notice")
+	}
+	in.StartAt, in.DateNoticeConfirmed = nextDate.AddDate(0, 0, 1), false
+	if err := s.responses().UpdateEvent(ctx, e.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	s.processCampaignMessage(ctx)
+	if len(payloads) != 0 {
+		t.Fatal("an older client without the automatic notice confirmation sent a message")
 	}
 }

@@ -69,6 +69,7 @@ type Event struct {
 	Description                string                       `bson:"description" json:"description"`
 	StartAt                    time.Time                    `bson:"startAt" json:"startAt"`
 	DateChange                 *EventDateChange             `bson:"dateChange,omitempty" json:"dateChange,omitempty"`
+	DateNoticePendingAt        *time.Time                   `bson:"dateNoticePendingAt,omitempty" json:"dateNoticePendingAt,omitempty"`
 	TimeZone                   string                       `bson:"timeZone" json:"timeZone"`
 	Organizer                  string                       `bson:"organizer" json:"organizer"`
 	Location                   string                       `bson:"location" json:"location"`
