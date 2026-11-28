@@ -58,9 +58,9 @@ func (s Inbox) Messages(ctx context.Context, event, guest, before string) ([]cor
 }
 func (s Inbox) Conversations(ctx context.Context, event string) ([]core.Conversation, error) {
 	cur, err := s.DB.Collection("inboxMessages").Aggregate(ctx, mongo.Pipeline{
-		{{Key: "$match", Value: bson.M{"eventId": event, "$or": bson.A{bson.M{"direction": "in"}, bson.M{"automation": bson.M{"$exists": true}}}}}},
-		{{Key: "$sort", Value: bson.D{{Key: "direction", Value: 1}, {Key: "sequence", Value: -1}}}},
-		{{Key: "$group", Value: bson.M{"_id": "$guestId", "last": bson.M{"$first": "$$ROOT"}}}},
+		{{Key: "$match", Value: bson.M{"eventId": event, "guestId": bson.M{"$nin": bson.A{nil, ""}}}}},
+		{{Key: "$sort", Value: bson.D{{Key: "sequence", Value: -1}}}},
+		{{Key: "$group", Value: bson.M{"_id": "$guestId", "last": bson.M{"$first": "$$ROOT"}, "incomingSequence": bson.M{"$max": bson.M{"$cond": bson.A{bson.M{"$eq": bson.A{"$direction", "in"}}, "$sequence", nil}}}}}},
 		{{Key: "$sort", Value: bson.M{"last.receivedAt": -1}}},
 	})
 	if err != nil {
@@ -68,7 +68,8 @@ func (s Inbox) Conversations(ctx context.Context, event string) ([]core.Conversa
 	}
 	defer cur.Close(ctx)
 	var rows []struct {
-		Last core.InboxMessage `bson:"last"`
+		Last             core.InboxMessage `bson:"last"`
+		IncomingSequence *int64            `bson:"incomingSequence"`
 	}
 	if err = cur.All(ctx, &rows); err != nil {
 		return nil, err
@@ -90,8 +91,12 @@ func (s Inbox) Conversations(ctx context.Context, event string) ([]core.Conversa
 	for _, row := range rows {
 		m := row.Last
 		st := byGuest[m.GuestID]
-		incoming := m.Direction == "in"
-		result = append(result, core.Conversation{GuestID: m.GuestID, Last: m, Unread: incoming && m.Sequence > st.ReadSequence, Pending: incoming && m.Sequence > st.AttendedSequence})
+		item := core.Conversation{GuestID: m.GuestID, Last: m, HasIncoming: row.IncomingSequence != nil}
+		if row.IncomingSequence != nil {
+			item.Unread = *row.IncomingSequence > st.ReadSequence
+			item.Pending = *row.IncomingSequence > st.AttendedSequence
+		}
+		result = append(result, item)
 	}
 	return result, nil
 }

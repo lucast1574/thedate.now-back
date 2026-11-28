@@ -1,0 +1,150 @@
+package httpapi
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/lucast1574/thedate.now-back/internal/core"
+	"github.com/lucast1574/thedate.now-back/internal/mongostore"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+type campaignInput struct {
+	RequestID string    `json:"requestId"`
+	Text      string    `json:"text"`
+	Kind      string    `json:"kind"`
+	StartAt   time.Time `json:"startAt"`
+	TimeZone  string    `json:"timeZone"`
+	Expected  int       `json:"expected"`
+	Revision  int64     `json:"revision"`
+}
+
+func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
+	e, err := s.inboxEvent(r)
+	if err != nil || e.IsDemo || e.PaymentStatus != "paid" {
+		bad(w, 404, "Evento no encontrado")
+		return
+	}
+	repo := mongostore.MessageCampaigns{DB: s.db}
+	if r.Method == http.MethodGet {
+		list, err := repo.List(r.Context(), e.ID)
+		if err != nil {
+			bad(w, 500, "No pudimos cargar los envíos grupales.")
+			return
+		}
+		reply(w, 200, list)
+		return
+	}
+	if core.EventClosed(e, time.Now()) || e.AddressReleasedAt != nil {
+		bad(w, 409, "Esta acción no está disponible.")
+		return
+	}
+	var in campaignInput
+	if decode(r, &in) != nil || uuid.Validate(in.RequestID) != nil || in.Expected < 1 ||
+		(in.Kind != "broadcast" && in.Kind != "date_change") || len(in.Text) > 4000 {
+		bad(w, 400, "Revisa el mensaje y sus destinatarios.")
+		return
+	}
+	in.Text = strings.TrimSpace(in.Text)
+	if in.Kind == "date_change" && !currentDateNotice(e, in.Revision, in.StartAt, in.TimeZone) {
+		bad(w, 409, "La fecha cambió. Revisa el evento antes de enviar el aviso.")
+		return
+	}
+	if in.Kind == "broadcast" && in.Text == "" {
+		bad(w, 400, "Escribe un mensaje de hasta 4000 caracteres.")
+		return
+	}
+	if !inboxSendReady(wazendFor(e.Kind)) {
+		bad(w, 503, "WhatsApp no está disponible.")
+		return
+	}
+	filter := bson.M{"eventId": e.ID, "sendState": bson.M{"$ne": "removing"}, "phone": bson.M{"$nin": bson.A{nil, ""}}}
+	if in.Kind == "date_change" {
+		filter["sentAt"] = bson.M{"$ne": nil}
+		in.Text = dateNoticeText(e)
+	}
+	ctx := r.Context()
+	id := messageIdentity(e.ID, "campaign:"+in.RequestID)
+	if in.Kind == "date_change" {
+		id = messageIdentity(e.ID, fmt.Sprintf("date-change:%d:%d:%s", in.Revision, e.StartAt.UnixMilli(), e.TimeZone))
+	}
+	if existing, found, err := repo.Find(ctx, e.ID, id); err != nil {
+		bad(w, 500, "No pudimos consultar el envío grupal.")
+		return
+	} else if found {
+		replyCampaign(w, existing, in)
+		return
+	}
+	cur, err := s.db.Collection("guests").Find(ctx, filter, options.Find().SetProjection(bson.M{"_id": 1}).SetLimit(10001))
+	if err != nil {
+		bad(w, 500, "No pudimos cargar los invitados.")
+		return
+	}
+	defer cur.Close(ctx)
+	var guests []core.Guest
+	if err = cur.All(ctx, &guests); err != nil {
+		bad(w, 500, "No pudimos cargar los invitados.")
+		return
+	}
+	if len(guests) != in.Expected || len(guests) > 10000 {
+		bad(w, 409, "La lista de destinatarios cambió. Revísala antes de enviar.")
+		return
+	}
+	u, _ := s.user(r)
+	campaign := core.MessageCampaign{ID: id, EventID: e.ID, Sender: u.ID, Text: in.Text, Kind: in.Kind, CreatedAt: time.Now().UTC(), Pending: len(guests)}
+	if in.Kind == "date_change" {
+		campaign.StartAt, campaign.TimeZone, campaign.Revision = e.StartAt, e.TimeZone, in.Revision
+	}
+	for _, g := range guests {
+		campaign.Recipients = append(campaign.Recipients, core.CampaignRecipient{GuestID: g.ID, State: "pending"})
+	}
+	campaign, err = repo.Create(ctx, campaign)
+	if err != nil {
+		bad(w, 500, "No pudimos preparar el envío grupal.")
+		return
+	}
+	replyCampaign(w, campaign, in)
+}
+
+func replyCampaign(w http.ResponseWriter, campaign core.MessageCampaign, in campaignInput) {
+	if campaign.Kind != in.Kind || campaign.Text != in.Text {
+		bad(w, 409, "Este envío ya está registrado con otro contenido.")
+		return
+	}
+	reply(w, 202, campaign)
+}
+
+func currentDateNotice(e core.Event, revision int64, start time.Time, zone string) bool {
+	current := int64(0)
+	if e.DateChange != nil {
+		current = e.DateChange.Revision
+	}
+	return e.PublishedAt != nil && !e.StartAt.IsZero() && current == revision && start.Equal(e.StartAt) && zone == e.TimeZone
+}
+
+func dateNoticeText(e core.Event) string {
+	prefix := "Te esperamos el "
+	if e.DateChange != nil {
+		prefix = "La fecha de nuestra celebración cambió. " + prefix
+	}
+	return prefix + guestEventDate(e.StartAt, e.TimeZone) +
+		". Abre tu invitación actualizada para ver los detalles."
+}
+
+func guestEventDate(start time.Time, zone string) string {
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		location = time.UTC
+	}
+	local := start.In(location)
+	months := [...]string{"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"}
+	label := fmt.Sprintf("%d de %s de %d a las %s", local.Day(), months[local.Month()-1], local.Year(), local.Format("3:04 PM"))
+	if zone != "" {
+		label += " (" + zone + ")"
+	}
+	return label
+}

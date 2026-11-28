@@ -55,6 +55,8 @@ func (s *server) routes() http.Handler {
 	handle("GET /public/wishlist/{token}/images/{gift}", s.wishlistImage)
 	handle("GET /events/{id}/guests", s.listGuests)
 	handle("GET /events/{id}/conversations", s.listConversations)
+	handle("GET /events/{id}/message-campaigns", s.messageCampaigns)
+	handle("POST /events/{id}/message-campaigns", s.messageCampaigns)
 	handle("GET /events/{id}/conversations/{guestId}", s.conversation)
 	handle("PATCH /events/{id}/conversations/{guestId}", s.conversation)
 	handle("POST /events/{id}/conversations/{guestId}", s.replyConversation)

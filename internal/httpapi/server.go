@@ -75,8 +75,9 @@ func Run() {
 		if err := s.configureMobile(runCtx); err != nil {
 			log.Fatal("Invalid mobile notification configuration")
 		}
-		workers.Add(6)
-		go func(s *server) {defer workers.Done();s.inboxMediaWorker(runCtx)}(s)
+		workers.Add(7)
+		go func(s *server) { defer workers.Done(); s.messageCampaignWorker(runCtx) }(s)
+		go func(s *server) { defer workers.Done(); s.inboxMediaWorker(runCtx) }(s)
 		go func(s *server) { defer workers.Done(); s.accountDeletionWorker(runCtx) }(s)
 		go func(s *server) { defer workers.Done(); s.deploymentWorker(runCtx) }(s)
 		go func(s *server) { defer workers.Done(); s.emailWorker(runCtx) }(s)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/lucast1574/thedate.now-back/internal/core"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"io"
 	"net/http"
 	"net/url"
@@ -19,11 +20,24 @@ func (s *server) conversationHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var guest core.Guest
-	if s.db.Collection("guests").FindOne(r.Context(), bson.M{"_id": r.PathValue("guestId"), "eventId": e.ID}).Decode(&guest) != nil || guest.SentAt == nil {
-		bad(w, 400, "Primero envía la invitación de este invitado.")
+	if s.db.Collection("guests").FindOne(r.Context(), bson.M{"_id": r.PathValue("guestId"), "eventId": e.ID}).Decode(&guest) != nil {
+		bad(w, 404, "Invitado no encontrado")
 		return
 	}
 	config := wazendFor(e.Kind)
+	start := guest.SentAt
+	var first core.InboxMessage
+	filter := bson.M{"eventId": e.ID, "guestId": guest.ID}
+	err = s.db.Collection("inboxMessages").FindOne(r.Context(), bson.M{
+		"eventId": e.ID, "guestId": guest.ID, "direction": "out", "delivery": "sent", "session": config.Session,
+	}, options.FindOne().SetSort(bson.D{{Key: "sequence", Value: 1}})).Decode(&first)
+	if err == nil && (start == nil || first.CreatedAt.Before(*start)) {
+		start = &first.CreatedAt
+	}
+	if start == nil {
+		reply(w, 200, map[string]int{"added": 0, "examined": 0})
+		return
+	}
 	base, err := url.Parse(config.Base)
 	if err != nil || base.Scheme != "https" || !config.ready() {
 		bad(w, 503, "WhatsApp no está disponible.")
@@ -64,7 +78,6 @@ func (s *server) conversationHistory(w http.ResponseWriter, r *http.Request) {
 			trusted = append(trusted, peer)
 		}
 	}
-	filter := bson.M{"eventId": e.ID, "guestId": guest.ID}
 	before, err := s.db.Collection("inboxMessages").CountDocuments(ctx, filter)
 	if err != nil {
 		bad(w, 500, "No pudimos cargar los mensajes.")
@@ -82,7 +95,7 @@ func (s *server) conversationHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		event.Payload.From = sender
 		m, ok := incomingMessage(event, time.Now().UTC())
-		if !ok || event.Payload.Timestamp <= 0 || m.Phone != guest.Phone || m.CreatedAt.Before(guest.SentAt.Add(-time.Minute)) {
+		if !ok || event.Payload.Timestamp <= 0 || m.Phone != guest.Phone || m.CreatedAt.Before(start.Add(-time.Minute)) {
 			continue
 		}
 		if !candidateMatches(ctx, messageCandidate{s, e, guest}, m) {

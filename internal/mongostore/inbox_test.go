@@ -45,9 +45,25 @@ func TestInboxReplayAndAttendedWatermark(t *testing.T) {
 	if err = repo.Mark(ctx, "event", "guest", first.ID, &attended); err != nil {
 		t.Fatal(err)
 	}
+	out := core.InboxMessage{ID: "out", EventID: "event", GuestID: "guest", Direction: "out", ReceivedAt: now.Add(time.Second)}
+	if _, err = repo.Put(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	out.ID, out.GuestID = "first-contact", "other-guest"
+	if _, err = repo.Put(ctx, out); err != nil {
+		t.Fatal(err)
+	}
 	conversations, err := repo.Conversations(ctx, "event")
-	if err != nil || len(conversations) != 1 || !conversations[0].Pending || !conversations[0].Unread {
-		t.Fatal("new incoming message was hidden by an old attendance update", err)
+	if err != nil || len(conversations) != 2 {
+		t.Fatalf("conversation list: %+v, %v", conversations, err)
+	}
+	for _, item := range conversations {
+		if item.GuestID == "guest" && (item.Last.ID != "out" || !item.Pending || !item.Unread || !item.HasIncoming) {
+			t.Fatalf("outgoing message lost the pending incoming state: %+v", item)
+		}
+		if item.GuestID == "other-guest" && (item.Last.ID != "first-contact" || item.Pending || item.Unread || item.HasIncoming) {
+			t.Fatalf("first contact has incorrect conversation state: %+v", item)
+		}
 	}
 	if err = repo.Mark(ctx, "foreign-event", "guest", first.ID, nil); err == nil {
 		t.Fatal("foreign message accepted")

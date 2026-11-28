@@ -59,8 +59,9 @@ type ConversationState struct {
 }
 
 type Conversation struct {
-	GuestID string       `json:"guestId"`
-	Last    InboxMessage `json:"last"`
-	Unread  bool         `json:"unread"`
-	Pending bool         `json:"pending"`
+	GuestID     string       `json:"guestId"`
+	Last        InboxMessage `json:"last"`
+	Unread      bool         `json:"unread"`
+	Pending     bool         `json:"pending"`
+	HasIncoming bool         `json:"hasIncoming"`
 }

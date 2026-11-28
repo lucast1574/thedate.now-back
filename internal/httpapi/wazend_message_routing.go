@@ -20,7 +20,23 @@ type messageCandidate struct {
 func messageCandidates(ctx context.Context, peers []*server, m core.InboxMessage) ([]messageCandidate, error) {
 	result := []messageCandidate{}
 	for _, peer := range peers {
-		cur, err := peer.db.Collection("guests").Find(ctx, bson.M{"phone": m.Phone, "sentAt": bson.M{"$ne": nil}, "sendState": bson.M{"$ne": "removing"}})
+		var contacted []string
+		err := peer.db.Collection("inboxMessages").Distinct(ctx, "guestId", bson.M{
+			"phone": m.Phone, "session": m.Session, "direction": "out", "delivery": "sent",
+		}).Decode(&contacted)
+		if err != nil {
+			return nil, err
+		}
+		contactedIDs := make(bson.A, 0, len(contacted))
+		hasContact := make(map[string]bool, len(contacted))
+		for _, id := range contacted {
+			contactedIDs = append(contactedIDs, id)
+			hasContact[id] = true
+		}
+		cur, err := peer.db.Collection("guests").Find(ctx, bson.M{
+			"phone": m.Phone, "sendState": bson.M{"$ne": "removing"},
+			"$or": bson.A{bson.M{"sentAt": bson.M{"$ne": nil}}, bson.M{"_id": bson.M{"$in": contactedIDs}}},
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -32,7 +48,7 @@ func messageCandidates(ctx context.Context, peers []*server, m core.InboxMessage
 		}
 		for _, g := range guests {
 			var e core.Event
-			err = peer.db.Collection("events").FindOne(ctx, bson.M{"_id": g.EventID, "isDemo": bson.M{"$ne": true}, "deletionRequested": bson.M{"$ne": true}, "paymentStatus": "paid", "publishedAt": bson.M{"$ne": nil}}).Decode(&e)
+			err = peer.db.Collection("events").FindOne(ctx, bson.M{"_id": g.EventID, "isDemo": bson.M{"$ne": true}, "deletionRequested": bson.M{"$ne": true}, "paymentStatus": "paid"}).Decode(&e)
 			if err != nil {
 				if errors.Is(err, mongo.ErrNoDocuments) {
 					continue
@@ -40,7 +56,7 @@ func messageCandidates(ctx context.Context, peers []*server, m core.InboxMessage
 				return nil, err
 			}
 			config := wazendFor(e.Kind)
-			if config.Session == m.Session {
+			if config.Session == m.Session && (e.PublishedAt != nil || hasContact[g.ID]) {
 				result = append(result, messageCandidate{peer, e, g})
 			}
 		}

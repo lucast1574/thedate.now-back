@@ -106,6 +106,9 @@ func (s Responses) CommitEvent(ctx context.Context, e core.Event, in core.EventI
 		set["maybeEnabled"] = *in.MaybeEnabled
 	}
 	preservePublishedDesign(e, set)
+	if e.PublishedAt != nil && (!e.StartAt.Equal(in.StartAt) || e.TimeZone != in.TimeZone) {
+		set["dateChange"] = core.EventDateChange{Revision: e.ResponseVersion + 1, StartAt: e.StartAt, TimeZone: e.TimeZone}
+	}
 	next := e
 	next.Title, next.Description, next.Template, next.TemplateID = in.Title, in.Description, in.Template, in.TemplateID
 	next.DesignMode, next.AccentColor = in.DesignMode, in.AccentColor

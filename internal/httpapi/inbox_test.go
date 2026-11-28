@@ -138,6 +138,14 @@ func TestOrganizerReplyIsIdempotentAndPaymentsRejectWedding(t *testing.T) {
 	if sends.Load() != 1 {
 		t.Fatal("retry re-sent message")
 	}
+	incoming := core.InboxMessage{ID: "first-reply", Direction: "in", Session: "session", Phone: "+51999111222", Text: "Hola", ReplyTo: "sent-message"}
+	if err := routeIncoming(ctx, []*server{s}, incoming, true); err != nil {
+		t.Fatal(err)
+	}
+	history, err := (mongostore.Inbox{DB: db}).Messages(ctx, e.ID, "guest", "")
+	if err != nil || len(history) != 2 || history[0].ID != incoming.ID {
+		t.Fatalf("guest reply before invitation was not associated: %+v, %v", history, err)
+	}
 	db.Collection("events").UpdateOne(ctx, bson.M{"_id": e.ID}, bson.M{"$set": bson.M{"kind": "wedding"}})
 	r := httptest.NewRequest("GET", "/", nil)
 	r.SetPathValue("id", e.ID)
