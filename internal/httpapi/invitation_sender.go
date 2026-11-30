@@ -103,12 +103,16 @@ func (s *server) sendOneInvitation(ctx context.Context, e core.Event, g core.Gue
 		g.InvitationTextMessageID = ""
 	}
 	if g.InvitationTextMessageID == "" {
-		textID, state := postInvitationMessage(ctx, strings.TrimSuffix(config.Base, "/")+"/api/sendText", key, eventMessage(e, g))
+		payload := eventMessage(e, g)
+		textID, state := postInvitationMessage(ctx, strings.TrimSuffix(config.Base, "/")+"/api/sendText", key, payload)
 		if state != "sent" {
 			finish(bson.M{"sendState": state}, state == "failed")
 			return
 		}
-		if !finish(bson.M{"invitationTextMessageId": textID}, false) {
+		if !finish(bson.M{
+			"invitationTextMessageId": textID,
+			"initialInvitationText":   core.InvitationMessageSnapshot{Text: payload["text"].(string), SentAt: time.Now().UTC()},
+		}, false) {
 			return
 		}
 	}
@@ -121,7 +125,12 @@ func (s *server) sendOneInvitation(ctx context.Context, e core.Event, g core.Gue
 		finish(bson.M{"sendState": state}, state == "failed")
 		return
 	}
-	if !finish(bson.M{"sentAt": time.Now().UTC(), "invitationMessageId": messageID, "pollRevision": e.RSVPRevision, "sendState": "sent"}, false) {
+	sentAt := time.Now().UTC()
+	if !finish(bson.M{
+		"sentAt": sentAt, "invitationMessageId": messageID, "pollRevision": e.RSVPRevision, "sendState": "sent",
+		"initialInvitationPollId": messageID,
+		"initialInvitationPoll":   core.InvitationMessageSnapshot{Text: invitationPollHistoryText(invitationPollQuestion, attendanceChoices(e)), SentAt: sentAt},
+	}, false) {
 		finish(bson.M{"sendState": "unknown"}, false)
 	}
 }

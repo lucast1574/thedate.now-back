@@ -69,5 +69,9 @@ func (s *server) conversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	reply(w, 200, map[string]any{"messages": list, "hasMore": len(list) == 100})
+	hasMore := len(list) == 100
+	if !hasMore {
+		list = append(list, initialInvitationMessages(core.WithResponse(e, g))...)
+	}
+	reply(w, 200, map[string]any{"messages": list, "hasMore": hasMore})
 }

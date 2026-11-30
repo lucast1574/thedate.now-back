@@ -10,11 +10,15 @@ import (
 )
 
 func (s InvitationQueue) ActivateReconfirmationPoll(ctx context.Context, guest core.Guest, revision int64, providerID string, now time.Time) (bool, error) {
+	fields := bson.M{"pollRevision": revision, "invitationMessageId": providerID, "pollSentAt": now, "response": "pending"}
+	if guest.InitialInvitationPollID == "" && guest.PollSentAt == nil && guest.InvitationMessageID != "" {
+		fields["initialInvitationPollId"] = guest.InvitationMessageID
+	}
 	result, err := s.DB.Collection("guests").UpdateOne(ctx, bson.M{
 		"_id": guest.ID, "eventId": guest.EventID, "inviteToken": guest.InviteToken,
 		"sendState": bson.M{"$ne": "removing"},
 		"$or":       bson.A{bson.M{"pollRevision": nil}, bson.M{"pollRevision": bson.M{"$lt": revision}}},
-	}, bson.M{"$set": bson.M{"pollRevision": revision, "invitationMessageId": providerID, "pollSentAt": now, "response": "pending"}})
+	}, bson.M{"$set": fields})
 	return err == nil && result.MatchedCount == 1, err
 }
 

@@ -105,7 +105,16 @@ type Section struct {
 	PhotoKey  string        `bson:"photoKey,omitempty" json:"photoKey,omitempty"`
 }
 
+type InvitationMessageSnapshot struct {
+	Text   string    `bson:"text"`
+	SentAt time.Time `bson:"sentAt"`
+}
+
 type Guest struct {
+	InitialInvitationText   *InvitationMessageSnapshot `bson:"initialInvitationText,omitempty" json:"-"`
+	InitialInvitationPoll   *InvitationMessageSnapshot `bson:"initialInvitationPoll,omitempty" json:"-"`
+	InitialInvitationPollID string                     `bson:"initialInvitationPollId,omitempty" json:"-"`
+
 	SendClaim               string     `bson:"sendClaim,omitempty" json:"-"`
 	InvitationTextMessageID string     `bson:"invitationTextMessageId,omitempty" json:"-"`
 	QueuePosition           int64      `bson:"queuePosition" json:"queuePosition"`

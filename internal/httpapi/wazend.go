@@ -34,16 +34,22 @@ func invitationAdmissionText(e core.Event) string {
 	}
 	return ""
 }
+
+const invitationPollQuestion = "¿Nos acompañas?"
+
 func invitationPoll(e core.Event, g core.Guest) map[string]any {
-	return attendancePoll(e, g, "¿Nos acompañas?")
+	return attendancePoll(e, g, invitationPollQuestion)
+}
+
+func attendanceChoices(e core.Event) []string {
+	if core.MaybeAllowed(e) {
+		return []string{"Sí", "No", "Tal vez"}
+	}
+	return []string{"Sí", "No"}
 }
 
 func attendancePoll(e core.Event, g core.Guest, question string) map[string]any {
-	options := []string{"Sí", "No"}
-	if core.MaybeAllowed(e) {
-		options = append(options, "Tal vez")
-	}
-	return map[string]any{"session": wazendFor(e.Kind).Session, "chatId": strings.TrimPrefix(g.Phone, "+") + "@c.us", "poll": map[string]any{"name": question, "options": options, "multipleAnswers": false}}
+	return map[string]any{"session": wazendFor(e.Kind).Session, "chatId": strings.TrimPrefix(g.Phone, "+") + "@c.us", "poll": map[string]any{"name": question, "options": attendanceChoices(e), "multipleAnswers": false}}
 }
 
 func extractMessageID(raw []byte) string {

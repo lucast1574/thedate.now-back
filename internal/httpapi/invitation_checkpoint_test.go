@@ -8,6 +8,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -56,6 +57,10 @@ func TestRejectedPollRetryDoesNotRepeatTheCouplesMessage(t *testing.T) {
 	if g.SendState != "failed" || g.InvitationTextMessageID != "text-1" {
 		t.Fatal("partial send checkpoint missing")
 	}
+	partial := initialInvitationMessages(g)
+	if len(partial) != 1 || partial[0].Text != eventMessage(e, g)["text"] || partial[0].Delivery != "sent" {
+		t.Fatalf("confirmed text is missing from a partial send: %+v", partial)
+	}
 	if err := s.retryRejectedInvitations(ctx, e.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -68,5 +73,12 @@ func TestRejectedPollRetryDoesNotRepeatTheCouplesMessage(t *testing.T) {
 	}
 	if g.SentAt == nil || g.InvitationMessageID != "poll-1" {
 		t.Fatal("poll receipt missing")
+	}
+	history := initialInvitationMessages(g)
+	if len(history) != 2 || history[1].ID != partial[0].ID || !history[1].CreatedAt.Before(history[0].CreatedAt) {
+		t.Fatalf("the text and poll should appear once in order: %+v", history)
+	}
+	if g.InitialInvitationPoll == nil || !strings.Contains(g.InitialInvitationPoll.Text, "¿Nos acompañas?\n\n- Sí\n- No\n- Tal vez") {
+		t.Fatalf("the poll snapshot must preserve the sent options: %+v", g.InitialInvitationPoll)
 	}
 }

@@ -45,8 +45,9 @@ func (s *server) conversationHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
 	defer cancel()
-	endpoint := strings.TrimSuffix(config.Base, "/") + "/api/" + url.PathEscape(config.Session) + "/chats/" + url.PathEscape(strings.TrimPrefix(guest.Phone, "+")+"@c.us") + "/messages?limit=50&downloadMedia=false"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	chatID := strings.TrimPrefix(guest.Phone, "+") + "@c.us"
+	messagesURL := strings.TrimSuffix(config.Base, "/") + "/api/" + url.PathEscape(config.Session) + "/chats/" + url.PathEscape(chatID) + "/messages"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, messagesURL+"?limit=50&downloadMedia=false", nil)
 	if err != nil {
 		bad(w, 502, "No pudimos consultar WhatsApp.")
 		return
@@ -121,5 +122,6 @@ func (s *server) conversationHistory(w http.ResponseWriter, r *http.Request) {
 		bad(w, 500, "No pudimos contar los mensajes.")
 		return
 	}
+	s.recoverInitialInvitation(ctx, guest, messagesURL, chatID, config.Key)
 	reply(w, 200, map[string]any{"added": after - before, "examined": len(raw)})
 }
