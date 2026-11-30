@@ -98,7 +98,7 @@ func (s *server) wazendWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	receipt := sha256.Sum256([]byte("wazend:" + event.ID))
 	err = s.responses().ApplyProvider(r.Context(), e.ID, g, response, hex.EncodeToString(receipt[:]), timestamp)
-	if errors.Is(err, core.ErrMaybeDisabled) {
+	if errors.Is(err, core.ErrMaybeDisabled) || errors.Is(err, core.ErrStalePoll) {
 		reply(w, 200, map[string]string{"status": "ignored"})
 		return
 	}

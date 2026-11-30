@@ -72,3 +72,14 @@ func VirtualEventURL(in EventInput) string {
 	}
 	return strings.TrimSpace(in.VirtualURL)
 }
+
+// VenueChanged compares the details guests actually use to attend.
+func VenueChanged(e Event, in EventInput) bool {
+	if e.IsVirtual != in.IsVirtual {
+		return true
+	}
+	if in.IsVirtual {
+		return strings.TrimSpace(e.VirtualURL) != VirtualEventURL(in)
+	}
+	return strings.TrimSpace(e.Location) != EventLocation(in) || strings.TrimSpace(e.MapURL) != PhysicalMapURL(in)
+}

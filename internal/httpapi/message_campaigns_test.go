@@ -116,12 +116,15 @@ func TestCampaignSendsPrivateDateNoticeOnceAndPreservesInvitation(t *testing.T) 
 		workers.Go(func() { s.processCampaignMessage(ctx) })
 	}
 	workers.Wait()
-	if len(payloads) != 1 {
+	if len(payloads) != 2 {
 		t.Fatalf("automatic notice should send once to guests invited before the edit, got %d sends", len(payloads))
 	}
 	payload = <-payloads
 	if payload["chatId"] != "51999111222@c.us" || !strings.Contains(payload["text"].(string), guestEventDate(nextDate, e.TimeZone)) {
 		t.Fatalf("incorrect automatic notice: %+v", payload)
+	}
+	if poll := <-payloads; poll["poll"] == nil || poll["chatId"] != "51999111222@c.us" {
+		t.Fatalf("incorrect automatic poll: %+v", poll)
 	}
 	if err := s.responses().UpdateEvent(ctx, e.ID, in); err != nil {
 		t.Fatal(err)
@@ -135,7 +138,7 @@ func TestCampaignSendsPrivateDateNoticeOnceAndPreservesInvitation(t *testing.T) 
 		t.Fatal(err)
 	}
 	s.processCampaignMessage(ctx)
-	if len(payloads) != 0 {
-		t.Fatal("an older client without the automatic notice confirmation sent a message")
+	if len(payloads) != 2 {
+		t.Fatal("the server must reconfirm after another date change from an older client")
 	}
 }

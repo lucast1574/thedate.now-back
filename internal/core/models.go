@@ -58,6 +58,7 @@ type Event struct {
 	CoupleVersion              int64                        `bson:"coupleVersion" json:"-"`
 	CoupleInvites              map[string]CoupleInvite      `bson:"coupleInvites" json:"-"`
 	ResponseVersion            int64                        `bson:"responseVersion" json:"-"`
+	RSVPRevision               int64                        `bson:"rsvpRevision,omitempty" json:"-"`
 	Responses                  map[string]Response          `bson:"responses" json:"-"`
 	GiftFollowups              map[string]string            `bson:"giftFollowups,omitempty" json:"-"`
 	ConfirmationFollowups      map[string]map[string]string `bson:"confirmationFollowups,omitempty" json:"-"`
@@ -126,6 +127,8 @@ type Guest struct {
 	MaybeExpiresAt          *time.Time `bson:"maybeExpiresAt" json:"maybeExpiresAt"`
 	InviteToken             string     `bson:"inviteToken" json:"-"`
 	InvitationMessageID     string     `bson:"invitationMessageId" json:"-"`
+	PollRevision            int64      `bson:"pollRevision,omitempty" json:"-"`
+	PollSentAt              *time.Time `bson:"pollSentAt,omitempty" json:"-"`
 	SentAt                  *time.Time `bson:"sentAt" json:"sentAt"`
 	RespondedAt             *time.Time `bson:"respondedAt" json:"respondedAt"`
 	CreatedAt               time.Time  `bson:"createdAt" json:"createdAt"`

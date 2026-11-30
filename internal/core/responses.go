@@ -10,6 +10,7 @@ var ErrCapacity = errors.New("event capacity reached")
 var ErrResponseFinalized = errors.New("response already completed")
 var ErrDuplicate = errors.New("response receipt already processed")
 var ErrUnavailable = errors.New("event is not published and paid")
+var ErrStalePoll = errors.New("poll belongs to a previous invitation")
 
 type Response struct {
 	Finalized         bool       `bson:"finalized,omitempty" json:"-"`
@@ -93,7 +94,11 @@ func WithResponse(e Event, g Guest) Guest {
 		}
 		g.MaybeReason = response.Reason
 		g.MaybeExpiresAt = response.ExpiresAt
-		g.RespondedAt = &response.RespondedAt
+		if response.RespondedAt.IsZero() {
+			g.RespondedAt = nil
+		} else {
+			g.RespondedAt = &response.RespondedAt
+		}
 	}
 	return g
 }

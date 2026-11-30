@@ -68,6 +68,20 @@ func inboxSendReady(config wazendSettings) bool {
 }
 
 func (s *server) sendGuestText(ctx context.Context, e core.Event, g core.Guest, config wazendSettings, requestID, sender, text, replyTo string, linkPreview bool) (core.InboxMessage, error) {
+	payload := map[string]any{
+		"session": config.Session, "chatId": strings.TrimPrefix(g.Phone, "+") + "@c.us",
+		"text": "*" + invitationBrand(e.Kind) + " · " + core.PublishedEvent(e).Title + "*\n" + text,
+	}
+	if replyTo != "" {
+		payload["reply_to"] = replyTo
+	}
+	if linkPreview {
+		payload["linkPreview"], payload["linkPreviewHighQuality"] = true, true
+	}
+	return s.sendGuestWhatsApp(ctx, e, g, config, requestID, sender, text, replyTo, "/api/sendText", payload)
+}
+
+func (s *server) sendGuestWhatsApp(ctx context.Context, e core.Event, g core.Guest, config wazendSettings, requestID, sender, text, replyTo, route string, payload map[string]any) (core.InboxMessage, error) {
 	now := time.Now().UTC()
 	m := core.InboxMessage{
 		ID: messageIdentity(e.ID, requestID), EventID: e.ID, GuestID: g.ID,
@@ -87,17 +101,7 @@ func (s *server) sendGuestText(ctx context.Context, e core.Event, g core.Guest, 
 		return existing, err
 	}
 
-	payload := map[string]any{
-		"session": config.Session, "chatId": strings.TrimPrefix(g.Phone, "+") + "@c.us",
-		"text": "*" + invitationBrand(e.Kind) + " · " + core.PublishedEvent(e).Title + "*\n" + m.Text,
-	}
-	if replyTo != "" {
-		payload["reply_to"] = replyTo
-	}
-	if linkPreview {
-		payload["linkPreview"], payload["linkPreviewHighQuality"] = true, true
-	}
-	m.ProviderID, m.Delivery = postInvitationMessage(ctx, strings.TrimSuffix(config.Base, "/")+"/api/sendText", config.Key, payload)
+	m.ProviderID, m.Delivery = postInvitationMessage(ctx, strings.TrimSuffix(config.Base, "/")+route, config.Key, payload)
 	if m.Delivery == "unknown" {
 		m.Delivery = "uncertain"
 	}

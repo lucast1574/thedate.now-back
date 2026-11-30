@@ -32,7 +32,7 @@ func (s *server) expireUnansweredInvitations(parent context.Context) {
 			continue
 		}
 		_, _ = s.db.Collection("guests").UpdateOne(ctx,
-			bson.M{"_id": g.ID, "eventId": g.EventID, "sentAt": g.SentAt, "response": "pending", "sendState": bson.M{"$ne": "removing"}},
+			bson.M{"_id": g.ID, "eventId": g.EventID, "sentAt": g.SentAt, "pollSentAt": g.PollSentAt, "response": "pending", "sendState": bson.M{"$ne": "removing"}},
 			bson.M{"$set": bson.M{"response": choice, "responseUpdatedAt": time.Now().UTC()}},
 		)
 	}

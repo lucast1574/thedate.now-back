@@ -25,13 +25,16 @@ func (s *server) messageCampaignWorker(ctx context.Context) {
 }
 
 func (s *server) processCampaignMessage(parent context.Context) {
-	ctx, cancel := context.WithTimeout(parent, 35*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 50*time.Second)
 	defer cancel()
 	repo := mongostore.MessageCampaigns{DB: s.db}
 	now := time.Now().UTC()
 	s.queueAutomaticDateNotice(ctx, repo, now)
 	stale, recipient, err := repo.Stale(ctx, now.Add(-2*time.Minute))
-	if err == nil {
+	if err == nil && stale.RSVPRevision > 0 {
+		// Both WhatsApp requests have their own durable checkpoint. Resume at the unfinished step.
+		_ = repo.Finish(ctx, stale.ID, recipient, "pending")
+	} else if err == nil {
 		outcome := "uncertain"
 		id := messageIdentity(stale.EventID, stale.RequestID(recipient.GuestID))
 		m, err := (mongostore.Inbox{DB: s.db}).Message(ctx, id)
@@ -72,7 +75,7 @@ func (s *server) deliverCampaignMessage(ctx context.Context, campaign core.Messa
 	if err != nil {
 		return ""
 	}
-	if core.EventClosed(e, time.Now()) || (campaign.Kind == "date_change" &&
+	if core.EventClosed(e, time.Now()) || (campaign.Kind == "date_change" && campaign.RSVPRevision == 0 &&
 		!currentDateNotice(e, campaign.Revision, campaign.StartAt, campaign.TimeZone)) {
 		return "failed"
 	}
@@ -85,6 +88,9 @@ func (s *server) deliverCampaignMessage(ctx context.Context, campaign core.Messa
 	}
 	if err != nil {
 		return ""
+	}
+	if campaign.RSVPRevision > 0 {
+		return s.deliverReconfirmation(ctx, e, g, campaign)
 	}
 	config := wazendFor(e.Kind)
 	if g.Phone == "" || !inboxSendReady(config) {

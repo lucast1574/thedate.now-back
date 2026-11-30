@@ -106,10 +106,16 @@ func (s Responses) CommitEvent(ctx context.Context, e core.Event, in core.EventI
 		set["maybeEnabled"] = *in.MaybeEnabled
 	}
 	preservePublishedDesign(e, set)
-	if e.PublishedAt != nil && (!e.StartAt.Equal(in.StartAt) || e.TimeZone != in.TimeZone) {
-		set["dateChange"] = core.EventDateChange{Revision: e.ResponseVersion + 1, StartAt: e.StartAt, TimeZone: e.TimeZone}
-		if e.PaymentStatus == "paid" && in.DateNoticeConfirmed {
+	dateChanged := !e.StartAt.Truncate(time.Minute).Equal(in.StartAt.Truncate(time.Minute)) || eventTimeZone(e) != in.TimeZone
+	locationChanged := core.VenueChanged(e, in)
+	if e.PublishedAt != nil && (dateChanged || locationChanged) {
+		set["dateChange"] = core.EventDateChange{Revision: e.ResponseVersion + 1, StartAt: e.StartAt, TimeZone: e.TimeZone, DateChanged: dateChanged, LocationChanged: locationChanged}
+		if e.PaymentStatus == "paid" && !e.IsDemo {
+			if err := s.resetInvitedResponses(ctx, e, set, now); err != nil {
+				return false, err
+			}
 			set["dateNoticePendingAt"] = now.UTC()
+			set["rsvpRevision"] = e.ResponseVersion + 1
 		} else if e.DateNoticePendingAt != nil {
 			set["dateNoticePendingAt"] = nil
 		}
@@ -137,4 +143,11 @@ func (s Responses) CommitEvent(ctx context.Context, e core.Event, in core.EventI
 		return false, err
 	}
 	return result.MatchedCount == 1, nil
+}
+
+func eventTimeZone(e core.Event) string {
+	if e.TimeZone == "" {
+		return "UTC"
+	}
+	return e.TimeZone
 }

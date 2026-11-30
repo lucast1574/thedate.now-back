@@ -18,7 +18,7 @@ func (s *server) queueAutomaticDateNotice(ctx context.Context, repo mongostore.M
 		_ = repo.CompleteDateNotice(ctx, event)
 		return
 	}
-	if !inboxSendReady(wazendFor(event.Kind)) {
+	if event.RSVPRevision == 0 && !inboxSendReady(wazendFor(event.Kind)) {
 		return
 	}
 	revision := event.DateChange.Revision
@@ -35,7 +35,8 @@ func (s *server) queueAutomaticDateNotice(ctx context.Context, repo mongostore.M
 		if len(recipients) > 0 {
 			campaign := core.MessageCampaign{
 				ID: id, EventID: event.ID, Text: dateNoticeText(event), Kind: "date_change",
-				Revision: revision, StartAt: event.StartAt, TimeZone: event.TimeZone,
+				Revision: revision, RSVPRevision: event.RSVPRevision, StartAt: event.StartAt, TimeZone: event.TimeZone,
+				InvitationCopy: event.InvitationMessage, AdmissionCopy: invitationAdmissionText(event),
 				CreatedAt: *event.DateNoticePendingAt, Pending: len(recipients), Recipients: recipients,
 			}
 			if _, err = repo.Create(ctx, campaign); err != nil {

@@ -15,7 +15,7 @@ func (s *server) notifyClosedResponse(ctx context.Context, eventID string, g cor
 		return err
 	}
 	prior := e.Responses[g.ID]
-	if e.RevokedGuestTokens[g.InviteToken] || !core.ResponseCompleted(prior) || prior.Choice == choice || (timestamp > 0 && prior.ProviderTimestamp >= timestamp) {
+	if g.PollRevision != e.RSVPRevision || e.RevokedGuestTokens[g.InviteToken] || !core.ResponseCompleted(prior) || prior.Choice == choice || (timestamp > 0 && prior.ProviderTimestamp >= timestamp) {
 		return nil
 	}
 	// Claim before contacting WhatsApp: a repeated webhook must never repeat a notice.

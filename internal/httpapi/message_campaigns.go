@@ -131,10 +131,20 @@ func currentDateNotice(e core.Event, revision int64, start time.Time, zone strin
 }
 
 func dateNoticeID(e core.Event, revision int64) string {
+	if e.RSVPRevision > 0 && revision == e.RSVPRevision {
+		return messageIdentity(e.ID, fmt.Sprintf("reconfirmation:%d", revision))
+	}
 	return messageIdentity(e.ID, fmt.Sprintf("date-change:%d:%d:%s", revision, e.StartAt.UnixMilli(), e.TimeZone))
 }
 
 func dateNoticeText(e core.Event) string {
+	if e.DateChange != nil && e.DateChange.LocationChanged {
+		changed := "Cambió la ubicación de nuestra celebración."
+		if e.DateChange.DateChanged {
+			changed = "Cambiaron la fecha y la ubicación de nuestra celebración."
+		}
+		return changed + " Te esperamos el " + guestEventDate(e.StartAt, e.TimeZone) + ". Lugar: " + e.Location + ". Abre tu invitación actualizada para ver los detalles."
+	}
 	prefix := "Te esperamos el "
 	if e.DateChange != nil {
 		prefix = "La fecha de nuestra celebración cambió. " + prefix

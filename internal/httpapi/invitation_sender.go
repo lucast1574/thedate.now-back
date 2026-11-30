@@ -93,6 +93,15 @@ func (s *server) sendOneInvitation(ctx context.Context, e core.Event, g core.Gue
 		finish(bson.M{"sendState": "failed"}, true)
 		return
 	}
+	var current core.Event
+	if err := s.db.Collection("events").FindOne(ctx, bson.M{"_id": e.ID}).Decode(&current); err != nil {
+		finish(bson.M{"sendState": "failed"}, true)
+		return
+	}
+	if current.RSVPRevision != e.RSVPRevision {
+		e = current
+		g.InvitationTextMessageID = ""
+	}
 	if g.InvitationTextMessageID == "" {
 		textID, state := postInvitationMessage(ctx, strings.TrimSuffix(config.Base, "/")+"/api/sendText", key, eventMessage(e, g))
 		if state != "sent" {
@@ -112,7 +121,7 @@ func (s *server) sendOneInvitation(ctx context.Context, e core.Event, g core.Gue
 		finish(bson.M{"sendState": state}, state == "failed")
 		return
 	}
-	if !finish(bson.M{"sentAt": time.Now().UTC(), "invitationMessageId": messageID, "sendState": "sent"}, false) {
+	if !finish(bson.M{"sentAt": time.Now().UTC(), "invitationMessageId": messageID, "pollRevision": e.RSVPRevision, "sendState": "sent"}, false) {
 		finish(bson.M{"sendState": "unknown"}, false)
 	}
 }

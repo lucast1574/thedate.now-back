@@ -19,22 +19,31 @@ func eventMessage(e core.Event, g core.Guest) map[string]any {
 	if !e.StartAt.IsZero() {
 		text += "\nFecha: " + guestEventDate(e.StartAt, e.TimeZone)
 	}
+	text += invitationAdmissionText(e)
+	return map[string]any{"session": wazendFor(e.Kind).Session, "chatId": strings.TrimPrefix(g.Phone, "+") + "@c.us", "text": text, "linkPreview": true, "linkPreviewHighQuality": true}
+}
+
+func invitationAdmissionText(e core.Event) string {
 	if e.Kind == "general" && e.Admission != nil && e.Admission.Enabled {
 		a := e.Admission
 		basis := "por persona"
 		if a.Basis == "group" {
 			basis = "por invitación"
 		}
-		text += fmt.Sprintf("\n\nCosto: %d.%02d %s %s\n%s\nEnvía la foto del comprobante a este mismo WhatsApp.", a.AmountCents/100, a.AmountCents%100, a.Currency, basis, a.Instructions)
+		return fmt.Sprintf("\n\nCosto: %d.%02d %s %s\n%s\nEnvía la foto del comprobante a este mismo WhatsApp.", a.AmountCents/100, a.AmountCents%100, a.Currency, basis, a.Instructions)
 	}
-	return map[string]any{"session": wazendFor(e.Kind).Session, "chatId": strings.TrimPrefix(g.Phone, "+") + "@c.us", "text": text, "linkPreview": true, "linkPreviewHighQuality": true}
+	return ""
 }
 func invitationPoll(e core.Event, g core.Guest) map[string]any {
+	return attendancePoll(e, g, "¿Nos acompañas?")
+}
+
+func attendancePoll(e core.Event, g core.Guest, question string) map[string]any {
 	options := []string{"Sí", "No"}
 	if core.MaybeAllowed(e) {
 		options = append(options, "Tal vez")
 	}
-	return map[string]any{"session": wazendFor(e.Kind).Session, "chatId": strings.TrimPrefix(g.Phone, "+") + "@c.us", "poll": map[string]any{"name": "¿Nos acompañas?", "options": options, "multipleAnswers": false}}
+	return map[string]any{"session": wazendFor(e.Kind).Session, "chatId": strings.TrimPrefix(g.Phone, "+") + "@c.us", "poll": map[string]any{"name": question, "options": options, "multipleAnswers": false}}
 }
 
 func extractMessageID(raw []byte) string {

@@ -38,6 +38,9 @@ func (s Responses) ExpireInvitation(ctx context.Context, g core.Guest) (string, 
 	if err != nil {
 		return "", err
 	}
+	if g.PollRevision != e.RSVPRevision {
+		return "", core.ErrStalePoll
+	}
 	now := s.Now()
 	if core.EventClosed(e, now) || e.PaymentStatus != "paid" || e.PublishedAt == nil {
 		return "", core.ErrUnavailable
@@ -71,6 +74,9 @@ func (s Responses) applyParty(ctx context.Context, eventID string, g core.Guest,
 		e, err := s.Repository.Snapshot(ctx, eventID)
 		if err != nil {
 			return err
+		}
+		if receipt != "" && g.PollRevision != e.RSVPRevision {
+			return core.ErrStalePoll
 		}
 		if receipt != "" && e.ResponseReceipts[receipt] {
 			return core.ErrDuplicate

@@ -19,7 +19,7 @@ func (s InvitationQueue) InvitationsForExpiration(ctx context.Context, now time.
 			bson.M{"startAt": bson.M{"$in": bson.A{nil, time.Time{}}}},
 			bson.M{"isDemo": true},
 		},
-	}, options.Find().SetProjection(bson.M{"_id": 1, "startAt": 1, "timeZone": 1, "isDemo": 1}))
+	}, options.Find().SetProjection(bson.M{"_id": 1, "startAt": 1, "timeZone": 1, "isDemo": 1, "rsvpRevision": 1}))
 	if err != nil {
 		return nil, err
 	}
@@ -34,11 +34,18 @@ func (s InvitationQueue) InvitationsForExpiration(ctx context.Context, now time.
 		if core.EventClosed(event, now) {
 			continue
 		}
-		cursor, err := s.DB.Collection("guests").Find(ctx, bson.M{
+		filter := bson.M{
 			"eventId": event.ID, "response": "pending",
 			"sentAt":    bson.M{"$lt": now.Add(-72 * time.Hour)},
 			"sendState": bson.M{"$ne": "removing"},
-		}, options.Find().SetSort(bson.D{{Key: "sentAt", Value: 1}}).SetLimit(int64(limit-len(guests))))
+		}
+		if event.RSVPRevision > 0 {
+			filter["pollRevision"] = event.RSVPRevision
+			cutoff := filter["sentAt"]
+			delete(filter, "sentAt")
+			filter["$or"] = bson.A{bson.M{"pollSentAt": cutoff}, bson.M{"pollSentAt": nil, "sentAt": cutoff}}
+		}
+		cursor, err := s.DB.Collection("guests").Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "sentAt", Value: 1}}).SetLimit(int64(limit-len(guests))))
 		if err != nil {
 			return nil, err
 		}

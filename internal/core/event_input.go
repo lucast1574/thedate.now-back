@@ -3,7 +3,7 @@ package core
 import "time"
 
 type EventInput struct {
-	DateNoticeConfirmed bool         `json:"dateNoticeConfirmed,omitempty"`
+	DateNoticeConfirmed bool         `json:"dateNoticeConfirmed,omitempty"` // Accepted from existing studio versions.
 	Admission           *Admission   `json:"admission,omitempty"`
 	InvitationMessage   string       `json:"invitationMessage"`
 	InitialDesign       *DesignInput `json:"initialDesign,omitempty"`
