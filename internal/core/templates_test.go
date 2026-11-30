@@ -42,12 +42,13 @@ func TestTemplateProductAndModeAreAuthoritative(t *testing.T) {
 			t.Fatal("wrong mode accepted")
 		}
 	}
-	if len(seen) != 54 {
-		t.Fatal("expected fifty-four distinct templates including legacy section designs")
+	if len(seen) != 55 {
+		t.Fatal("expected fifty-five distinct templates including legacy section designs")
 	}
 	if TemplateID("wedding", "classic", "", "") != "wedding-classic" {
 		t.Fatal("legacy default lost")
 	}
+	expected := map[string]int{"wedding": 25, "general": 24}
 	for _, kind := range []string{"wedding", "general"} {
 		count := 0
 		for _, item := range TemplateCatalog() {
@@ -58,7 +59,7 @@ func TestTemplateProductAndModeAreAuthoritative(t *testing.T) {
 				}
 			}
 		}
-		if count != 24 {
+		if count != expected[kind] {
 			t.Fatalf("%s has %d canvas designs", kind, count)
 		}
 	}

@@ -5,7 +5,7 @@ import "testing"
 func TestConnectedElementValidation(t *testing.T) {
 	lat, lon := -12.1, -77.2
 	base := FlyerElement{ID: "element", Type: "text", X: 20, Y: 20, Width: 500, Height: 300, Font: "serif", FontSize: 32, Align: "center", Color: "#765432"}
-	for _, binding := range []string{"couple_names", "event_title", "event_date", "map"} {
+	for _, binding := range []string{"couple_names", "event_title", "event_date", "countdown", "map"} {
 		item := base
 		item.Binding = binding
 		item.EventBound = true

@@ -688,5 +688,18 @@
     "tagline": "Retícula editorial para presentar el encuentro",
     "layout": "grid",
     "category": "Encuentros"
+  },
+  {
+    "id": "wedding-flyer-azalea",
+    "name": "Jardín de azalea",
+    "kind": "wedding",
+    "mode": "flyer",
+    "accent": "#385542",
+    "background": "#f2e9db",
+    "font": "serif",
+    "style": "classic",
+    "tagline": "Verde bosque, papel marfil, flores de azalea y cuenta regresiva para el gran día",
+    "layout": "azalea",
+    "category": "Naturales"
   }
 ]
