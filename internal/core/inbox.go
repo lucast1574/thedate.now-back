@@ -13,6 +13,7 @@ type MessageMedia struct {
 }
 
 type InboxMessage struct {
+	OrganizerReply  bool                   `bson:"organizerReply,omitempty" json:"-"`
 	Automation      string                 `bson:"automation,omitempty" json:"automation,omitempty"`
 	ReceiptReview   string                 `bson:"-" json:"receiptReview,omitempty"`
 	ContextChoices  []MessageContextChoice `bson:"contextChoices,omitempty" json:"-"`
@@ -49,13 +50,14 @@ type MessageContextPoll struct {
 }
 
 type ConversationState struct {
-	ReadSequence     int64     `bson:"readSequence" json:"-"`
-	AttendedSequence int64     `bson:"attendedSequence" json:"-"`
-	ID               string    `bson:"_id" json:"-"`
-	EventID          string    `bson:"eventId" json:"-"`
-	GuestID          string    `bson:"guestId" json:"guestId"`
-	ReadAt           time.Time `bson:"readAt" json:"readAt"`
-	AttendedAt       time.Time `bson:"attendedAt" json:"attendedAt"`
+	PendingAfterSequence int64     `bson:"pendingAfterSequence,omitempty" json:"-"`
+	ReadSequence         int64     `bson:"readSequence" json:"-"`
+	AttendedSequence     int64     `bson:"attendedSequence" json:"-"`
+	ID                   string    `bson:"_id" json:"-"`
+	EventID              string    `bson:"eventId" json:"-"`
+	GuestID              string    `bson:"guestId" json:"guestId"`
+	ReadAt               time.Time `bson:"readAt" json:"readAt"`
+	AttendedAt           time.Time `bson:"attendedAt" json:"attendedAt"`
 }
 
 type Conversation struct {

@@ -37,7 +37,7 @@ func (s *server) deliverReconfirmation(ctx context.Context, event core.Event, gu
 	content := campaign.Text + "\n\n" +
 		core.InvitationMessage(campaign.InvitationCopy, "https://"+host+guestInvitationPath(guest)) +
 		campaign.AdmissionCopy
-	message, err := s.sendGuestText(ctx, event, guest, config, requestID, campaign.Sender, content, "", true)
+	message, err := s.sendGuestText(ctx, event, guest, config, requestID, campaign.Sender, content, inboxSendOptions{linkPreview: true})
 	if err != nil {
 		return ""
 	}
@@ -56,7 +56,7 @@ func (s *server) deliverReconfirmation(ctx context.Context, event core.Event, gu
 	}
 	const question = "¿Nos acompañas con los nuevos detalles?"
 	payload := attendancePoll(event, guest, question)
-	poll, err := s.sendGuestWhatsApp(ctx, event, guest, config, requestID+":poll", campaign.Sender, question, "", "/api/sendPoll", payload)
+	poll, err := s.sendGuestWhatsApp(ctx, event, guest, config, requestID+":poll", campaign.Sender, question, "/api/sendPoll", payload, inboxSendOptions{})
 	if err != nil {
 		return ""
 	}

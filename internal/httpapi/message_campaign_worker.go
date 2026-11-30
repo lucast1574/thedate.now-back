@@ -105,7 +105,7 @@ func (s *server) deliverCampaignMessage(ctx context.Context, campaign core.Messa
 		}
 		content += "\n\nhttps://" + host + guestInvitationPath(g)
 	}
-	m, err := s.sendGuestText(ctx, e, g, config, campaign.RequestID(g.ID), campaign.Sender, content, "", includesInvitation)
+	m, err := s.sendGuestText(ctx, e, g, config, campaign.RequestID(g.ID), campaign.Sender, content, inboxSendOptions{linkPreview: includesInvitation})
 	if err != nil {
 		return ""
 	}

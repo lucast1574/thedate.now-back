@@ -48,7 +48,7 @@ func (s *server) replyConversation(w http.ResponseWriter, r *http.Request) {
 		}
 		replyTo = original.ProviderID
 	}
-	message, err := s.sendGuestText(r.Context(), e, g, config, in.RequestID, u.ID, strings.TrimSpace(in.Text), replyTo, false)
+	message, err := s.sendGuestText(r.Context(), e, g, config, in.RequestID, u.ID, strings.TrimSpace(in.Text), inboxSendOptions{replyTo: replyTo, organizerReply: true})
 	if errors.Is(err, errMessageConflict) {
 		bad(w, 409, "Este envío ya está registrado con otro contenido.")
 		return
@@ -67,25 +67,31 @@ func inboxSendReady(config wazendSettings) bool {
 	return err == nil && base.Scheme == "https" && base.Host != "" && config.ready()
 }
 
-func (s *server) sendGuestText(ctx context.Context, e core.Event, g core.Guest, config wazendSettings, requestID, sender, text, replyTo string, linkPreview bool) (core.InboxMessage, error) {
+type inboxSendOptions struct {
+	replyTo        string
+	linkPreview    bool
+	organizerReply bool
+}
+
+func (s *server) sendGuestText(ctx context.Context, e core.Event, g core.Guest, config wazendSettings, requestID, sender, text string, options inboxSendOptions) (core.InboxMessage, error) {
 	payload := map[string]any{
 		"session": config.Session, "chatId": strings.TrimPrefix(g.Phone, "+") + "@c.us",
 		"text": "*" + invitationBrand(e.Kind) + " · " + core.PublishedEvent(e).Title + "*\n" + text,
 	}
-	if replyTo != "" {
-		payload["reply_to"] = replyTo
+	if options.replyTo != "" {
+		payload["reply_to"] = options.replyTo
 	}
-	if linkPreview {
+	if options.linkPreview {
 		payload["linkPreview"], payload["linkPreviewHighQuality"] = true, true
 	}
-	return s.sendGuestWhatsApp(ctx, e, g, config, requestID, sender, text, replyTo, "/api/sendText", payload)
+	return s.sendGuestWhatsApp(ctx, e, g, config, requestID, sender, text, "/api/sendText", payload, options)
 }
 
-func (s *server) sendGuestWhatsApp(ctx context.Context, e core.Event, g core.Guest, config wazendSettings, requestID, sender, text, replyTo, route string, payload map[string]any) (core.InboxMessage, error) {
+func (s *server) sendGuestWhatsApp(ctx context.Context, e core.Event, g core.Guest, config wazendSettings, requestID, sender, text, route string, payload map[string]any, options inboxSendOptions) (core.InboxMessage, error) {
 	now := time.Now().UTC()
 	m := core.InboxMessage{
 		ID: messageIdentity(e.ID, requestID), EventID: e.ID, GuestID: g.ID,
-		Session: config.Session, Phone: g.Phone, Direction: "out", Text: text, ReplyTo: replyTo,
+		Session: config.Session, Phone: g.Phone, Direction: "out", Text: text, ReplyTo: options.replyTo, OrganizerReply: options.organizerReply,
 		CreatedAt: now, ReceivedAt: now, SentBy: sender, Delivery: "sending",
 	}
 	repo := mongostore.Inbox{DB: s.db}

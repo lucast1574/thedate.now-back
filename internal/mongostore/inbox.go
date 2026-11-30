@@ -60,7 +60,14 @@ func (s Inbox) Conversations(ctx context.Context, event string) ([]core.Conversa
 	cur, err := s.DB.Collection("inboxMessages").Aggregate(ctx, mongo.Pipeline{
 		{{Key: "$match", Value: bson.M{"eventId": event, "guestId": bson.M{"$nin": bson.A{nil, ""}}}}},
 		{{Key: "$sort", Value: bson.D{{Key: "sequence", Value: -1}}}},
-		{{Key: "$group", Value: bson.M{"_id": "$guestId", "last": bson.M{"$first": "$$ROOT"}, "incomingSequence": bson.M{"$max": bson.M{"$cond": bson.A{bson.M{"$eq": bson.A{"$direction", "in"}}, "$sequence", nil}}}}}},
+		{{Key: "$group", Value: bson.M{
+			"_id": "$guestId", "last": bson.M{"$first": "$$ROOT"},
+			"incomingSequence": bson.M{"$max": bson.M{"$cond": bson.A{bson.M{"$eq": bson.A{"$direction", "in"}}, "$sequence", nil}}},
+			"replySequence": bson.M{"$max": bson.M{"$cond": bson.A{
+				bson.M{"$and": bson.A{bson.M{"$eq": bson.A{"$organizerReply", true}}, bson.M{"$eq": bson.A{"$delivery", "sent"}}}},
+				"$sequence", int64(0),
+			}}},
+		}}},
 		{{Key: "$sort", Value: bson.M{"last.receivedAt": -1}}},
 	})
 	if err != nil {
@@ -70,6 +77,7 @@ func (s Inbox) Conversations(ctx context.Context, event string) ([]core.Conversa
 	var rows []struct {
 		Last             core.InboxMessage `bson:"last"`
 		IncomingSequence *int64            `bson:"incomingSequence"`
+		ReplySequence    int64             `bson:"replySequence"`
 	}
 	if err = cur.All(ctx, &rows); err != nil {
 		return nil, err
@@ -93,8 +101,12 @@ func (s Inbox) Conversations(ctx context.Context, event string) ([]core.Conversa
 		st := byGuest[m.GuestID]
 		item := core.Conversation{GuestID: m.GuestID, Last: m, HasIncoming: row.IncomingSequence != nil}
 		if row.IncomingSequence != nil {
-			item.Unread = *row.IncomingSequence > st.ReadSequence
-			item.Pending = *row.IncomingSequence > st.AttendedSequence
+			item.Unread = *row.IncomingSequence > max(st.ReadSequence, row.ReplySequence)
+			attended := st.AttendedSequence
+			if row.ReplySequence > st.PendingAfterSequence {
+				attended = max(attended, row.ReplySequence)
+			}
+			item.Pending = *row.IncomingSequence > attended
 		}
 		result = append(result, item)
 	}
@@ -105,16 +117,27 @@ func (s Inbox) Mark(ctx context.Context, event, guest, through string, attended 
 	if err != nil || m.EventID != event || m.GuestID != guest || m.Direction != "in" {
 		return errors.New("invalid message")
 	}
-	update := bson.M{"$max": bson.M{"readAt": m.ReceivedAt, "readSequence": m.Sequence}, "$setOnInsert": bson.M{"eventId": event, "guestId": guest}}
-	if attended != nil {
-		if *attended {
-			update["$max"].(bson.M)["attendedAt"] = m.ReceivedAt
-			update["$max"].(bson.M)["attendedSequence"] = m.Sequence
-		} else {
-			update["$set"] = bson.M{"attendedAt": time.Time{}, "attendedSequence": 0}
-		}
+	states := s.DB.Collection("conversationStates")
+	filter := bson.M{"_id": event + ":" + guest}
+	if attended != nil && !*attended {
+		// The sequence counter includes replies already in progress, so a manual
+		// reopen takes precedence over their eventual completion.
+		_, err := states.UpdateOne(ctx, filter, mongo.Pipeline{{{Key: "$set", Value: bson.M{
+			"eventId": bson.M{"$literal": event}, "guestId": bson.M{"$literal": guest},
+			"readAt":       bson.M{"$max": bson.A{"$readAt", m.ReceivedAt}},
+			"readSequence": bson.M{"$max": bson.A{"$readSequence", m.Sequence}},
+			"attendedAt":   time.Time{}, "attendedSequence": 0,
+			"pendingAfterSequence": bson.M{"$ifNull": bson.A{"$sequence", m.Sequence}},
+		}}}}, options.UpdateOne().SetUpsert(true))
+		return err
 	}
-	_, err = s.DB.Collection("conversationStates").UpdateOne(ctx, bson.M{"_id": event + ":" + guest}, update, options.UpdateOne().SetUpsert(true))
+	throughFields := bson.M{"readAt": m.ReceivedAt, "readSequence": m.Sequence}
+	if attended != nil && *attended {
+		throughFields["attendedAt"] = m.ReceivedAt
+		throughFields["attendedSequence"] = m.Sequence
+	}
+	update := bson.M{"$max": throughFields, "$setOnInsert": bson.M{"eventId": event, "guestId": guest}}
+	_, err = states.UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
 	return err
 }
 
