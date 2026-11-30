@@ -93,6 +93,34 @@ func TestCampaignSendsPrivateDateNoticeOnceAndPreservesInvitation(t *testing.T) 
 		t.Fatalf("original invitation changed: %+v, %v", saved, err)
 	}
 
+	reminderID := uuid.NewString()
+	for _, requestID := range []string{reminderID, reminderID, uuid.NewString()} {
+		body, _ := json.Marshal(campaignInput{RequestID: requestID, Kind: "reminder", Expected: 1, StartAt: e.StartAt, TimeZone: e.TimeZone, Revision: 3})
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body)))
+		r.SetPathValue("id", e.ID)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		s.messageCampaigns(w, r)
+		if w.Code != http.StatusAccepted {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	for range 4 {
+		workers.Go(func() { s.processCampaignMessage(ctx) })
+	}
+	workers.Wait()
+	if len(payloads) != 2 {
+		t.Fatalf("expected a reminder per new request ID, got %d", len(payloads))
+	}
+	for range 2 {
+		payload := <-payloads
+		text := payload["text"].(string)
+		if payload["chatId"] != "51999111222@c.us" || !strings.Contains(text, "Te recordamos") ||
+			!strings.Contains(text, "/rsvp/"+g.InviteToken) {
+			t.Fatalf("incorrect private reminder: %+v", payload)
+		}
+	}
+
 	nextDate := e.StartAt.AddDate(0, 0, 7)
 	in := core.EventInput{
 		Kind: e.Kind, Slug: e.Slug, Title: e.Title, StartAt: nextDate, TimeZone: e.TimeZone,

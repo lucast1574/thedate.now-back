@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/lucast1574/thedate.now-back/internal/core"
@@ -45,12 +46,12 @@ func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
 	}
 	var in campaignInput
 	if decode(r, &in) != nil || uuid.Validate(in.RequestID) != nil || in.Expected < 1 ||
-		(in.Kind != "broadcast" && in.Kind != "date_change") || len(in.Text) > 4000 {
+		(in.Kind != "broadcast" && !campaignIncludesInvitation(in.Kind)) || utf8.RuneCountInString(in.Text) > 4000 {
 		bad(w, 400, "Revisa el mensaje y sus destinatarios.")
 		return
 	}
 	in.Text = strings.TrimSpace(in.Text)
-	if in.Kind == "date_change" && !currentDateNotice(e, in.Revision, in.StartAt, in.TimeZone) {
+	if campaignIncludesInvitation(in.Kind) && !currentDateNotice(e, in.Revision, in.StartAt, in.TimeZone) {
 		bad(w, 409, "La fecha cambió. Revisa el evento antes de enviar el aviso.")
 		return
 	}
@@ -63,9 +64,13 @@ func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter := bson.M{"eventId": e.ID, "sendState": bson.M{"$ne": "removing"}, "phone": bson.M{"$nin": bson.A{nil, ""}}}
-	if in.Kind == "date_change" {
+	if campaignIncludesInvitation(in.Kind) {
 		filter["sentAt"] = bson.M{"$ne": nil}
 		in.Text = dateNoticeText(e)
+		if in.Kind == "reminder" {
+			in.Text = "Te recordamos que nuestra celebración será el " +
+				guestEventDate(e.StartAt, e.TimeZone) + ". Abre tu invitación para ver los detalles."
+		}
 	}
 	ctx := r.Context()
 	id := messageIdentity(e.ID, "campaign:"+in.RequestID)
@@ -100,7 +105,7 @@ func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
 	}
 	u, _ := s.user(r)
 	campaign := core.MessageCampaign{ID: id, EventID: e.ID, Sender: u.ID, Text: in.Text, Kind: in.Kind, CreatedAt: time.Now().UTC(), Pending: len(guests)}
-	if in.Kind == "date_change" {
+	if campaignIncludesInvitation(in.Kind) {
 		campaign.StartAt, campaign.TimeZone, campaign.Revision = e.StartAt, e.TimeZone, in.Revision
 	}
 	for _, g := range guests {
@@ -120,6 +125,10 @@ func replyCampaign(w http.ResponseWriter, campaign core.MessageCampaign, in camp
 		return
 	}
 	reply(w, 202, campaign)
+}
+
+func campaignIncludesInvitation(kind string) bool {
+	return kind == "date_change" || kind == "reminder"
 }
 
 func currentDateNotice(e core.Event, revision int64, start time.Time, zone string) bool {

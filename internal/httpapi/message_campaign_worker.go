@@ -75,7 +75,8 @@ func (s *server) deliverCampaignMessage(ctx context.Context, campaign core.Messa
 	if err != nil {
 		return ""
 	}
-	if core.EventClosed(e, time.Now()) || (campaign.Kind == "date_change" && campaign.RSVPRevision == 0 &&
+	includesInvitation := campaignIncludesInvitation(campaign.Kind)
+	if core.EventClosed(e, time.Now()) || (includesInvitation && campaign.RSVPRevision == 0 &&
 		!currentDateNotice(e, campaign.Revision, campaign.StartAt, campaign.TimeZone)) {
 		return "failed"
 	}
@@ -97,14 +98,14 @@ func (s *server) deliverCampaignMessage(ctx context.Context, campaign core.Messa
 		return "failed"
 	}
 	content := campaign.Text
-	if campaign.Kind == "date_change" {
+	if includesInvitation {
 		host, err := core.InvitationHost(e.Kind, e.Slug)
 		if err != nil || g.InviteToken == "" {
 			return "failed"
 		}
 		content += "\n\nhttps://" + host + guestInvitationPath(g)
 	}
-	m, err := s.sendGuestText(ctx, e, g, config, campaign.RequestID(g.ID), campaign.Sender, content, "", campaign.Kind == "date_change")
+	m, err := s.sendGuestText(ctx, e, g, config, campaign.RequestID(g.ID), campaign.Sender, content, "", includesInvitation)
 	if err != nil {
 		return ""
 	}
