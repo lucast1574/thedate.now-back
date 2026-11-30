@@ -5,10 +5,8 @@ import (
 	"time"
 
 	"github.com/lucast1574/thedate.now-back/internal/application"
-	"github.com/lucast1574/thedate.now-back/internal/core"
 	"github.com/lucast1574/thedate.now-back/internal/mongostore"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // expireUnansweredInvitations finalizes invitations sent over 3 days ago without response,
@@ -17,21 +15,9 @@ func (s *server) expireUnansweredInvitations(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 
-	threeDaysAgo := time.Now().UTC().Add(-72 * time.Hour)
-	cur, err := s.db.Collection("guests").Find(ctx,
-		bson.M{
-			"sentAt":   bson.M{"$ne": nil, "$lt": threeDaysAgo},
-			"response": "pending",
-		},
-		options.Find().SetLimit(20),
-	)
+	queue := mongostore.InvitationQueue{DB: s.db}
+	guests, err := queue.InvitationsForExpiration(ctx, time.Now().UTC(), 20)
 	if err != nil {
-		return
-	}
-	defer cur.Close(ctx)
-
-	var guests []core.Guest
-	if cur.All(ctx, &guests) != nil {
 		return
 	}
 
@@ -41,25 +27,13 @@ func (s *server) expireUnansweredInvitations(parent context.Context) {
 	}
 
 	for _, g := range guests {
-		e, err := (mongostore.Responses{DB: s.db}).Snapshot(ctx, g.EventID)
-		if err != nil || e.PaymentStatus != "paid" || e.PublishedAt == nil {
+		choice, err := app.ExpireInvitation(ctx, g)
+		if err != nil {
 			continue
 		}
-		if r, ok := e.Responses[g.ID]; ok && r.Choice != "" && r.Choice != "pending" {
-			_, _ = s.db.Collection("guests").UpdateOne(ctx,
-				bson.M{"_id": g.ID},
-				bson.M{"$set": bson.M{"response": r.Choice}},
-			)
-			continue
-		}
-		if err := app.FinalizeParty(ctx, e.ID, g, "not_going", "Sin respuesta tras 3 días", nil); err == nil {
-			_, _ = s.db.Collection("guests").UpdateOne(ctx,
-				bson.M{"_id": g.ID},
-				bson.M{"$set": bson.M{
-					"response":          "not_going",
-					"responseUpdatedAt": time.Now().UTC(),
-				}},
-			)
-		}
+		_, _ = s.db.Collection("guests").UpdateOne(ctx,
+			bson.M{"_id": g.ID, "eventId": g.EventID, "sentAt": g.SentAt, "response": "pending", "sendState": bson.M{"$ne": "removing"}},
+			bson.M{"$set": bson.M{"response": choice, "responseUpdatedAt": time.Now().UTC()}},
+		)
 	}
 }

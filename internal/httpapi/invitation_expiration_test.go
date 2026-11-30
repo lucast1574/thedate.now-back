@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -85,5 +86,58 @@ func TestExpireUnansweredInvitationsAfterThreeDays(t *testing.T) {
 	}
 	if snapshot.InvitationHolds["recent"] != 1 {
 		t.Fatalf("recent guest hold should be kept, got: %d", snapshot.InvitationHolds["recent"])
+	}
+}
+
+func TestExpireUnansweredInvitationsSkipsClosedEventsBeforeLimiting(t *testing.T) {
+	db := testutil.Mongo(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	sent := now.Add(-96 * time.Hour)
+	closed := core.Event{
+		ID: "closed", StartAt: now.Add(-36 * time.Hour), TimeZone: "America/Lima",
+		PaymentStatus: "paid", PublishedAt: &sent, ResponseVersion: 1,
+	}
+	active := core.Event{
+		ID: "active", StartAt: now.Add(48 * time.Hour), TimeZone: "America/Lima",
+		PaymentStatus: "paid", PublishedAt: &sent, ResponseVersion: 1, Capacity: 3,
+		InvitationHolds: map[string]int{"expire": 1},
+		Responses:       map[string]core.Response{"answered": {Choice: "maybe", Seats: 1}},
+	}
+	if _, err := db.Collection("events").InsertMany(ctx, []core.Event{closed, active}); err != nil {
+		t.Fatal(err)
+	}
+	var guests []core.Guest
+	for i := 0; i < 25; i++ {
+		id := fmt.Sprintf("closed-%d", i)
+		guests = append(guests, core.Guest{ID: id, EventID: closed.ID, InviteToken: id, SentAt: &sent, Response: "pending", Seats: 1})
+	}
+	for _, id := range []string{"expire", "answered"} {
+		guests = append(guests, core.Guest{ID: id, EventID: active.ID, InviteToken: id, SentAt: &sent, Response: "pending", Seats: 1})
+	}
+	if _, err := db.Collection("guests").InsertMany(ctx, guests); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &server{db: db}
+	s.expireUnansweredInvitations(ctx)
+
+	responses := mongostore.Responses{DB: db}
+	current, err := responses.Snapshot(ctx, active.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if expired := current.Responses["expire"]; expired.Choice != "not_going" || !expired.Finalized || current.InvitationHolds["expire"] != 0 {
+		t.Fatalf("the active invitation should expire and release its hold: %+v", expired)
+	}
+	if answered := current.Responses["answered"]; answered.Choice != "maybe" {
+		t.Fatalf("expiration should preserve the canonical answer: %+v", answered)
+	}
+	old, err := responses.Snapshot(ctx, closed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(old.Responses) != 0 {
+		t.Fatalf("closed event responses changed: %+v", old.Responses)
 	}
 }
