@@ -2,6 +2,18 @@ package core
 
 import "time"
 
+const ThankYouCampaign = "thank_you"
+
+func CampaignWindowOpen(kind string, e Event, now time.Time) bool {
+	if e.DeletionRequested {
+		return false
+	}
+	if kind == ThankYouCampaign {
+		return EventClosed(e, now)
+	}
+	return !EventClosed(e, now) && e.AddressReleasedAt == nil
+}
+
 type EventDateChange struct {
 	Revision        int64     `bson:"revision" json:"revision"`
 	StartAt         time.Time `bson:"startAt" json:"startAt"`

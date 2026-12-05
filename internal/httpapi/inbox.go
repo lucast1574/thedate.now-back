@@ -4,10 +4,18 @@ import (
 	"github.com/lucast1574/thedate.now-back/internal/core"
 	"github.com/lucast1574/thedate.now-back/internal/mongostore"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 	"net/http"
+	"time"
 )
 
-func (s *server) inboxEvent(r *http.Request) (core.Event, error) { return s.planningEvent(r) }
+func (s *server) inboxEvent(r *http.Request) (core.Event, error) {
+	e, err := s.planningEvent(r)
+	if err == nil && core.EventClosed(e, time.Now()) {
+		return core.Event{}, mongo.ErrNoDocuments
+	}
+	return e, err
+}
 func (s *server) listConversations(w http.ResponseWriter, r *http.Request) {
 	e, err := s.inboxEvent(r)
 	if err != nil || e.IsDemo || e.PaymentStatus != "paid" {

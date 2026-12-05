@@ -19,7 +19,8 @@ func (s MessageCampaigns) collection() *mongo.Collection {
 
 func (s MessageCampaigns) Find(ctx context.Context, eventID, id string) (core.MessageCampaign, bool, error) {
 	var campaign core.MessageCampaign
-	err := s.collection().FindOne(ctx, bson.M{"_id": id, "eventId": eventID}).Decode(&campaign)
+	err := s.collection().FindOne(ctx, bson.M{"_id": id, "eventId": eventID},
+		options.FindOne().SetProjection(bson.M{"recipients": 0})).Decode(&campaign)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return campaign, false, nil
 	}

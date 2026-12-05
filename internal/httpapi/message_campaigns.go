@@ -25,14 +25,14 @@ type campaignInput struct {
 }
 
 func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
-	e, err := s.inboxEvent(r)
+	e, err := s.planningEvent(r)
 	if err != nil || e.IsDemo || e.PaymentStatus != "paid" {
 		bad(w, 404, "Evento no encontrado")
 		return
 	}
 	repo := mongostore.MessageCampaigns{DB: s.db}
 	if r.Method == http.MethodGet {
-		list, err := repo.List(r.Context(), e.ID)
+		list, err := campaignHistory(r.Context(), repo, e, time.Now())
 		if err != nil {
 			bad(w, 500, "No pudimos cargar los envíos grupales.")
 			return
@@ -40,14 +40,19 @@ func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, list)
 		return
 	}
-	if core.EventClosed(e, time.Now()) || e.AddressReleasedAt != nil {
+	var in campaignInput
+	if decode(r, &in) != nil || uuid.Validate(in.RequestID) != nil || in.Expected < 1 ||
+		(in.Kind != "broadcast" && in.Kind != core.ThankYouCampaign && !campaignIncludesInvitation(in.Kind)) || utf8.RuneCountInString(in.Text) > 4000 {
+		bad(w, 400, "Revisa el mensaje y sus destinatarios.")
+		return
+	}
+	if !core.CampaignWindowOpen(in.Kind, e, time.Now()) {
 		bad(w, 409, "Esta acción no está disponible.")
 		return
 	}
-	var in campaignInput
-	if decode(r, &in) != nil || uuid.Validate(in.RequestID) != nil || in.Expected < 1 ||
-		(in.Kind != "broadcast" && !campaignIncludesInvitation(in.Kind)) || utf8.RuneCountInString(in.Text) > 4000 {
-		bad(w, 400, "Revisa el mensaje y sus destinatarios.")
+	u, _ := s.user(r)
+	if in.Kind == core.ThankYouCampaign && u.ID != e.OwnerID && u.Role != "admin" {
+		bad(w, 403, "Solo el propietario puede enviar el agradecimiento.")
 		return
 	}
 	in.Text = strings.TrimSpace(in.Text)
@@ -55,12 +60,8 @@ func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
 		bad(w, 409, "La fecha cambió. Revisa el evento antes de enviar el aviso.")
 		return
 	}
-	if in.Kind == "broadcast" && in.Text == "" {
+	if !campaignIncludesInvitation(in.Kind) && in.Text == "" {
 		bad(w, 400, "Escribe un mensaje de hasta 4000 caracteres.")
-		return
-	}
-	if !inboxSendReady(wazendFor(e.Kind)) {
-		bad(w, 503, "WhatsApp no está disponible.")
 		return
 	}
 	filter := bson.M{"eventId": e.ID, "sendState": bson.M{"$ne": "removing"}, "phone": bson.M{"$nin": bson.A{nil, ""}}}
@@ -74,14 +75,21 @@ func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	id := messageIdentity(e.ID, "campaign:"+in.RequestID)
-	if in.Kind == "date_change" {
+	switch in.Kind {
+	case "date_change":
 		id = dateNoticeID(e, in.Revision)
+	case core.ThankYouCampaign:
+		id = thankYouID(e.ID)
 	}
 	if existing, found, err := repo.Find(ctx, e.ID, id); err != nil {
 		bad(w, 500, "No pudimos consultar el envío grupal.")
 		return
 	} else if found {
 		replyCampaign(w, existing, in)
+		return
+	}
+	if !inboxSendReady(wazendFor(e.Kind)) {
+		bad(w, 503, "WhatsApp no está disponible.")
 		return
 	}
 	if in.Kind == "date_change" && e.DateNoticePendingAt != nil {
@@ -103,7 +111,6 @@ func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
 		bad(w, 409, "La lista de destinatarios cambió. Revísala antes de enviar.")
 		return
 	}
-	u, _ := s.user(r)
 	campaign := core.MessageCampaign{ID: id, EventID: e.ID, Sender: u.ID, Text: in.Text, Kind: in.Kind, CreatedAt: time.Now().UTC(), Pending: len(guests)}
 	if campaignIncludesInvitation(in.Kind) {
 		campaign.StartAt, campaign.TimeZone, campaign.Revision = e.StartAt, e.TimeZone, in.Revision
@@ -121,7 +128,11 @@ func (s *server) messageCampaigns(w http.ResponseWriter, r *http.Request) {
 
 func replyCampaign(w http.ResponseWriter, campaign core.MessageCampaign, in campaignInput) {
 	if campaign.Kind != in.Kind || campaign.Text != in.Text {
-		bad(w, 409, "Este envío ya está registrado con otro contenido.")
+		message := "Este envío ya está registrado con otro contenido."
+		if in.Kind == core.ThankYouCampaign {
+			message = "El agradecimiento de este evento ya está registrado."
+		}
+		bad(w, 409, message)
 		return
 	}
 	reply(w, 202, campaign)

@@ -67,7 +67,7 @@ func (s *server) deliverCampaignMessage(ctx context.Context, campaign core.Messa
 	var e core.Event
 	err := s.db.Collection("events").FindOne(ctx, bson.M{
 		"_id": campaign.EventID, "paymentStatus": "paid", "isDemo": bson.M{"$ne": true},
-		"deletionRequested": bson.M{"$ne": true}, "addressReleasedAt": nil,
+		"deletionRequested": bson.M{"$ne": true},
 	}).Decode(&e)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return "failed"
@@ -76,7 +76,7 @@ func (s *server) deliverCampaignMessage(ctx context.Context, campaign core.Messa
 		return ""
 	}
 	includesInvitation := campaignIncludesInvitation(campaign.Kind)
-	if core.EventClosed(e, time.Now()) || (includesInvitation && campaign.RSVPRevision == 0 &&
+	if !core.CampaignWindowOpen(campaign.Kind, e, time.Now()) || (includesInvitation && campaign.RSVPRevision == 0 &&
 		!currentDateNotice(e, campaign.Revision, campaign.StartAt, campaign.TimeZone)) {
 		return "failed"
 	}

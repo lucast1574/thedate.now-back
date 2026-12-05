@@ -57,7 +57,8 @@ func (s *server) routes() http.Handler {
 	handle("GET /events/{id}/guests", s.listGuests)
 	handle("GET /events/{id}/conversations", s.listConversations)
 	handle("GET /events/{id}/message-campaigns", s.messageCampaigns)
-	handle("POST /events/{id}/message-campaigns", s.messageCampaigns)
+	// Campaigns enforce their own event window, including the single post-event thank-you.
+	mux.HandleFunc("POST /events/{id}/message-campaigns", s.messageCampaigns)
 	handle("GET /events/{id}/conversations/{guestId}", s.conversation)
 	handle("PATCH /events/{id}/conversations/{guestId}", s.conversation)
 	handle("POST /events/{id}/conversations/{guestId}", s.replyConversation)
