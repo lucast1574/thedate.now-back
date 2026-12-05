@@ -77,7 +77,7 @@ func (s *server) conversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	hasMore := len(list) == 100
+	hasMore := len(list) == mongostore.InboxPageSize
 	if !hasMore {
 		list = append(list, initialInvitationMessages(core.WithResponse(e, g))...)
 	}

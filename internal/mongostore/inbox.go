@@ -12,6 +12,8 @@ import (
 
 type Inbox struct{ DB *mongo.Database }
 
+const InboxPageSize = 100
+
 func (s Inbox) Put(ctx context.Context, m core.InboxMessage) (bool, error) {
 	if m.EventID != "" && m.GuestID != "" {
 		seq, err := s.NextSequence(ctx, m.EventID, m.GuestID)
@@ -39,15 +41,24 @@ func (s Inbox) Message(ctx context.Context, id string) (core.InboxMessage, error
 	return m, err
 }
 func (s Inbox) Messages(ctx context.Context, event, guest, before string) ([]core.InboxMessage, error) {
-	filter := bson.M{"eventId": event, "guestId": guest}
+	return s.messagePage(ctx, bson.M{"eventId": event, "guestId": guest}, before)
+}
+
+func (s Inbox) SentMessages(ctx context.Context, event, guest, before string) ([]core.InboxMessage, error) {
+	return s.messagePage(ctx, bson.M{"eventId": event, "guestId": guest, "direction": "out", "delivery": "sent"}, before)
+}
+
+func (s Inbox) messagePage(ctx context.Context, filter bson.M, before string) ([]core.InboxMessage, error) {
 	if before != "" {
-		m, err := s.Message(ctx, before)
-		if err != nil || m.EventID != event || m.GuestID != guest {
+		filter["_id"] = before
+		var cursor core.InboxMessage
+		if err := s.DB.Collection("inboxMessages").FindOne(ctx, filter).Decode(&cursor); err != nil {
 			return nil, errors.New("invalid cursor")
 		}
-		filter["sequence"] = bson.M{"$lt": m.Sequence}
+		delete(filter, "_id")
+		filter["sequence"] = bson.M{"$lt": cursor.Sequence}
 	}
-	cur, err := s.DB.Collection("inboxMessages").Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "sequence", Value: -1}}).SetLimit(100))
+	cur, err := s.DB.Collection("inboxMessages").Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "sequence", Value: -1}}).SetLimit(InboxPageSize))
 	if err != nil {
 		return nil, err
 	}

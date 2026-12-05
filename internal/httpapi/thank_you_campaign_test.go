@@ -35,7 +35,7 @@ func TestClosedEventAcceptsOneThankYouAfterAddressRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Collection("guests").InsertMany(ctx, []core.Guest{
-		{ID: "one", EventID: e.ID, Phone: "+51999111222"},
+		{ID: "one", EventID: e.ID, Phone: "+51999111222", InitialInvitationText: &core.InvitationMessageSnapshot{Text: "Invitación original", SentAt: e.StartAt}},
 		{ID: "two", EventID: e.ID, Phone: "+51999111223"},
 		{ID: "removing", EventID: e.ID, Phone: "+51999111224", SendState: "removing"},
 		{ID: "other", EventID: future.ID, Phone: "+51999111225"},
@@ -85,6 +85,9 @@ func TestClosedEventAcceptsOneThankYouAfterAddressRelease(t *testing.T) {
 		{http.MethodPost, campaignPath, "broadcast", owner, 409},
 		{http.MethodPost, campaignPath, in.Kind, collaborator, 403},
 		{http.MethodGet, "/events/past-event/conversations", "", owner, 404},
+		{http.MethodGet, "/events/future-event/sent-messages/other", "", owner, 404},
+		{http.MethodGet, "/events/past-event/sent-messages/other", "", owner, 404},
+		{http.MethodPost, "/events/past-event/sent-messages/one", "", owner, 405},
 		{http.MethodPost, "/events/past-event/conversations/one", "", owner, 409},
 		{http.MethodPost, "/events/past-event/conversations/one/history", "", owner, 409},
 	} {
@@ -130,6 +133,31 @@ func TestClosedEventAcceptsOneThankYouAfterAddressRelease(t *testing.T) {
 	}
 	if !chats["51999111222@c.us"] || !chats["51999111223@c.us"] {
 		t.Fatalf("incorrect recipients: %v", chats)
+	}
+	const sentPath = "/events/past-event/sent-messages/one"
+	if _, err := db.Collection("inboxMessages").InsertMany(ctx, []core.InboxMessage{
+		{ID: "incoming", EventID: e.ID, GuestID: "one", Direction: "in", Delivery: "received"},
+		{ID: "failed", EventID: e.ID, GuestID: "one", Direction: "out", Delivery: "failed"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sent := call(http.MethodGet, sentPath, owner, nil)
+	var history struct {
+		Messages []core.InboxMessage `json:"messages"`
+		HasMore  bool                `json:"hasMore"`
+	}
+	if err := json.Unmarshal(sent.Body.Bytes(), &history); err != nil || sent.Code != 200 ||
+		len(history.Messages) != 2 || history.HasMore ||
+		history.Messages[0].Text != campaigns[0].Text || history.Messages[1].Text != "Invitación original" {
+		t.Fatalf("incorrect sent history: %d %s", sent.Code, sent.Body)
+	}
+	older := call(http.MethodGet, sentPath+"?before="+history.Messages[0].ID, owner, nil)
+	if err := json.Unmarshal(older.Body.Bytes(), &history); err != nil || older.Code != 200 ||
+		len(history.Messages) != 1 || history.Messages[0].Text != "Invitación original" {
+		t.Fatalf("incorrect sent history cursor: %d %s", older.Code, older.Body)
+	}
+	if invalid := call(http.MethodGet, sentPath+"?before=incoming", owner, nil); invalid.Code != 400 {
+		t.Fatalf("incoming message used as a sent cursor: %d %s", invalid.Code, invalid.Body)
 	}
 	in.Text = campaigns[0].Text
 	if w := call(http.MethodPost, campaignPath, owner, in); w.Code != 202 {
