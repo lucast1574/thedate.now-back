@@ -3,6 +3,9 @@ package core
 import "time"
 
 type User struct {
+	SharedAccessOnly    bool                     `bson:"sharedAccessOnly,omitempty" json:"sharedAccessOnly,omitempty"`
+	ReferralSponsor     string                   `bson:"referralSponsor,omitempty" json:"-"`
+	ReferralJoined      bool                     `bson:"referralJoined,omitempty" json:"-"`
 	DeletionRequested   bool                     `bson:"deletionRequested,omitempty" json:"-"`
 	Mail                map[string]EmailDelivery `bson:"mail,omitempty" json:"-"`
 	Product             string                   `bson:"product,omitempty" json:"product,omitempty"`

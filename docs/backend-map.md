@@ -40,7 +40,7 @@ No se presenta esta arquitectura como una garantía de perfección: sus invarian
 | Accesos de pareja | Hasta dos colaboradores, incluidos enlaces pendientes | Hasta dos colaboradores, incluidos enlaces pendientes |
 | Precio Stripe Checkout | USD 20 | USD 5 |
 
-Toda cuenta válida puede crear bodas y eventos independientes, con varios eventos por propietario. La pertenencia como colaborador permite editar diseño/fotos y gestionar invitados/mesas del evento asignado; solo propietario/admin maneja envío WhatsApp, pago y publicación. Los demos permanecen privados.
+Las cuentas que se registran desde un enlace de colaboración válido tienen acceso a eventos compartidos y pueden habilitar la creación de eventos propios por separado. Las cuentas existentes conservan sus permisos. La pertenencia como colaborador permite editar diseño/fotos y gestionar invitados/mesas del evento asignado; solo propietario/admin maneja envío WhatsApp, pago y publicación. Los demos permanecen privados.
 
 ## Concurrencia en MongoDB standalone
 
@@ -188,7 +188,9 @@ Los planos de asientos incluyen `areas` opcionales para escenario, pista, bar, b
 
 ## Roles y activación profesional
 
-Cada base de producto admite `admin`, `user` y su rol profesional (`planner` en bodas, `organizer` en eventos). `EnsureProductRoles` normaliza roles retirados al arrancar, conserva administradores y asignaciones y revoca únicamente las sesiones de cuentas normalizadas. Registrarse crea `user`; `POST /profile/professional` activa el rol profesional del producto sin conceder administración. Las operaciones de colaboradores exigen ese rol o admin, propiedad y pago para enviar invitaciones.
+Cada base de producto admite `admin`, `user` y su rol profesional (`planner` en bodas, `organizer` en eventos). `EnsureProductRoles` normaliza roles retirados al arrancar, conserva administradores y asignaciones y revoca únicamente las sesiones de cuentas normalizadas. Registrarse crea `user`; `POST /profile/professional` activa el rol profesional del producto sin conceder administración. Las operaciones de colaboradores exigen ese rol o admin, propiedad y pago para enviar invitaciones. El alta desde invitación valida el token y el correo también en Google y registra `sharedAccessOnly` sin cambiar el rol. `POST /profile/own-events` habilita la creación con la misma cuenta.
+
+El alta voluntaria en `POST /affiliates/join` funciona con cuentas normales, profesionales y de acceso compartido. El alta pública con su enlace guarda la atribución en la marca correspondiente. El primer pago directo elegible con Stripe live genera US$2 (bodas) o US$1 (eventos), con siete días de espera y ajuste por reembolsos. El checkout profesional conserva su beneficio y el historial de recomendación omite los datos del evento de quien compró.
 
 `demo_activation.go` convierte la demo propia en evento mediante una escritura condicional; preserva el identificador, secciones, fotos, audio y apertura. Reintentos no crean eventos duplicados. El checkout vuelve al editor y únicamente el webhook verificado confirma el pago.
 

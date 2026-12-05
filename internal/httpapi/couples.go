@@ -3,6 +3,7 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"net/http"
 	"regexp"
 	"strings"
@@ -78,16 +79,14 @@ func (s *server) inviteCouple(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) coupleInviteDetails(w http.ResponseWriter, r *http.Request) {
-	if !accessTokenPattern.MatchString(r.PathValue("token")) {
+	e, invite, ok := s.registrationInvite(r, r.PathValue("token"))
+	if !ok {
 		bad(w, 404, "Invitation not found")
 		return
 	}
-	e, invite, err := (mongostore.Couples{DB: s.db}).Invite(r.Context(), "", hashToken(r.PathValue("token")))
-	if err != nil || invite.TokenHash == "" || invite.Accepted || !invite.ExpiresAt.After(time.Now().UTC()) || e.PaymentStatus != "paid" {
-		bad(w, 404, "Invitation not found")
-		return
-	}
-	reply(w, 200, map[string]string{"email": invite.Email, "eventTitle": core.InvitationTitle(e.Kind, e.Title, e.Celebration), "kind": e.Kind, "studioUrl": studioFor(e.Kind)})
+	var owner core.User
+	_ = s.db.Collection("users").FindOne(r.Context(), bson.M{"_id": e.OwnerID}).Decode(&owner)
+	reply(w, 200, map[string]string{"invitedBy": owner.Name, "email": invite.Email, "eventTitle": core.InvitationTitle(e.Kind, e.Title, e.Celebration), "kind": e.Kind, "studioUrl": studioFor(e.Kind)})
 }
 
 func (s *server) acceptCouple(w http.ResponseWriter, r *http.Request) {

@@ -25,7 +25,7 @@ func (s *server) becomeProfessional(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, u)
 		return
 	}
-	if u.Role != "user" {
+	if u.Role != "user" || u.SharedAccessOnly {
 		bad(w, 403, "User account required")
 		return
 	}

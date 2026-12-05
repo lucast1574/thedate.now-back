@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"github.com/google/uuid"
 	"github.com/lucast1574/thedate.now-back/internal/core"
 	"github.com/lucast1574/thedate.now-back/internal/mongostore"
@@ -13,16 +15,28 @@ import (
 
 var affiliatePattern = regexp.MustCompile(`^[a-f0-9]{24}$`)
 
-func (s *server) referredBy(r *http.Request, code string) string {
-	if !affiliatePattern.MatchString(code) {
-		return ""
-	}
-	var u core.User
-	if s.db.Collection("users").FindOne(r.Context(), bson.M{"affiliateCode": code, "affiliateEnabled": true, "role": bson.M{"$ne": "admin"}}).Decode(&u) != nil {
-		return ""
-	}
-	return u.ID
+type affiliateReferrer struct {
+	ID     string `bson:"_id"`
+	Joined bool   `bson:"referralJoined"`
 }
+
+func (a affiliateReferrer) sponsor() string {
+	if a.Joined {
+		return a.ID
+	}
+	return ""
+}
+func (s *server) referrer(r *http.Request, code, invite string) affiliateReferrer {
+	if invite != "" || !affiliatePattern.MatchString(code) {
+		return affiliateReferrer{}
+	}
+	var a affiliateReferrer
+	if s.db.Collection("users").FindOne(r.Context(), bson.M{"affiliateCode": code, "affiliateEnabled": true, "role": bson.M{"$ne": "admin"}}).Decode(&a) != nil {
+		return affiliateReferrer{}
+	}
+	return a
+}
+
 func (s *server) affiliateJoin(w http.ResponseWriter, r *http.Request) {
 	u, e := s.user(r)
 	if e != nil {
@@ -33,6 +47,14 @@ func (s *server) affiliateJoin(w http.ResponseWriter, r *http.Request) {
 		bad(w, 403, "Admin courtesy accounts are not commission eligible")
 		return
 	}
+	repo := mongostore.Affiliates{DB: s.db}
+	if _, e = repo.EnableDefaults(r.Context(), u.ID); e == nil {
+		_, e = s.db.Collection("users").UpdateOne(r.Context(), bson.M{"_id": u.ID, "role": bson.M{"$ne": "admin"}}, bson.M{"$set": bson.M{"referralJoined": true}})
+	}
+	if e != nil {
+		bad(w, 500, "Could not activate referrals")
+		return
+	}
 	s.affiliateOverview(w, r)
 }
 func (s *server) affiliateOverview(w http.ResponseWriter, r *http.Request) {
@@ -41,8 +63,8 @@ func (s *server) affiliateOverview(w http.ResponseWriter, r *http.Request) {
 		bad(w, 401, "Sign in required")
 		return
 	}
-	if !s.professionalAffiliate(u) {
-		bad(w, 403, "Professional account required")
+	if u.Role == "admin" {
+		bad(w, 403, "Admin courtesy accounts are not commission eligible")
 		return
 	}
 	repo := mongostore.Affiliates{DB: s.db}
@@ -52,14 +74,16 @@ func (s *server) affiliateOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pending := int64(0)
-	for _, entry := range entries {
+	for index, entry := range entries {
 		pending += entry.Amount - entry.Credited
+		if entry.Source == "referral" {
+			opaque := sha256.Sum256([]byte(entry.EventID))
+			entries[index].EventID = hex.EncodeToString(opaque[:])
+		}
 	}
 	managed, _ := s.db.Collection("events").CountDocuments(r.Context(), bson.M{"ownerId": u.ID, "isDemo": bson.M{"$ne": true}})
 	wallet, e := repo.Wallet(r.Context(), u.ID)
-	if e == nil && u.Role != "admin" {
-		wallet, e = repo.EnableDefaults(r.Context(), u.ID)
-	}
+
 	if e != nil {
 		bad(w, 500, "Could not load affiliate account")
 		return
@@ -74,7 +98,15 @@ func (s *server) affiliateOverview(w http.ResponseWriter, r *http.Request) {
 		bad(w, 500, "Could not load referrals")
 		return
 	}
-	reply(w, 200, map[string]any{"partnerEvents": entries, "pendingCents": pending, "managedEvents": managed, "code": wallet.Code, "enabled": wallet.Enabled, "availableCents": wallet.Balance, "earnedCents": wallet.Earned, "referrals": count, "conversions": len(wallet.Entries), "withdrawals": rows, "commissionBps": core.CommissionBPS, "minimumWithdrawalCents": core.MinimumWithdrawalCents})
+	code := ""
+	if (u.ReferralJoined || s.professionalAffiliate(u)) && wallet.Enabled {
+		code = wallet.Code
+	}
+	kind := s.product
+	if kind == "" {
+		kind = u.Product
+	}
+	reply(w, 200, map[string]any{"rewardCents": core.ReferralBenefit(kind), "partnerEvents": entries, "pendingCents": pending, "managedEvents": managed, "code": code, "enabled": code != "", "joined": u.ReferralJoined, "availableCents": wallet.Balance, "earnedCents": wallet.Earned, "referrals": count, "conversions": len(wallet.Entries), "withdrawals": rows, "commissionBps": core.CommissionBPS, "minimumWithdrawalCents": core.MinimumWithdrawalCents})
 }
 func (s *server) affiliateWithdraw(w http.ResponseWriter, r *http.Request) {
 	u, e := s.user(r)
@@ -82,8 +114,8 @@ func (s *server) affiliateWithdraw(w http.ResponseWriter, r *http.Request) {
 		bad(w, 401, "Sign in required")
 		return
 	}
-	if !s.professionalAffiliate(u) {
-		bad(w, 403, "Professional account required")
+	if u.Role == "admin" || (!u.ReferralJoined && !s.professionalAffiliate(u)) {
+		bad(w, 403, "Affiliate account required")
 		return
 	}
 	var in struct {

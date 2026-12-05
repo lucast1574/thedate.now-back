@@ -11,6 +11,7 @@ type CheckoutQuote struct {
 	Mode      string `bson:"mode" json:"mode"`
 }
 type PartnerEntry struct {
+	Source      string    `bson:"source,omitempty" json:"source,omitempty"`
 	EventID     string    `bson:"eventId" json:"eventId"`
 	Kind        string    `bson:"kind" json:"kind"`
 	Title       string    `bson:"title" json:"title"`
@@ -38,6 +39,25 @@ func QuoteEvent(kind string, owner User) CheckoutQuote {
 	}
 	return q
 }
+func ReferralBenefit(kind string) int64 {
+	switch kind {
+	case "wedding":
+		return 200
+	case "general":
+		return 100
+	default:
+		return 0
+	}
+}
+
+func WithReferral(q CheckoutQuote, kind string, owner User) CheckoutQuote {
+	benefit := ReferralBenefit(kind)
+	if q.Mode == "direct" && owner.ReferralSponsor != "" && owner.ReferralSponsor != owner.ID && benefit > 0 {
+		q.Mode, q.PartnerID, q.Benefit = "referral", owner.ReferralSponsor, benefit
+	}
+	return q
+}
+
 func PartnerCommission(q CheckoutQuote, p Payment) int64 {
 	if !p.Live || q.Benefit <= 0 || p.AmountCents <= 0 || p.RefundedCents >= p.AmountCents {
 		return 0

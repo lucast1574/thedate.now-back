@@ -30,6 +30,9 @@ func (s Affiliates) Convert(ctx context.Context, owner string, e core.Event) err
 		return nil
 	}
 	if quote, ok := e.CheckoutQuotes[e.Payment.SessionID]; ok {
+		if quote.Mode == "referral" {
+			return s.convertReferral(ctx, owner, e, quote)
+		}
 		if quote.PartnerID != "" {
 			return s.ConvertPartner(ctx, e, quote)
 		}

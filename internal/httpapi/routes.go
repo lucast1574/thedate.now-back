@@ -20,6 +20,7 @@ func (s *server) routes() http.Handler {
 	handle("PATCH /profile", s.updateProfile)
 	handle("DELETE /profile", s.deleteAccount)
 	handle("POST /profile/professional", s.becomeProfessional)
+	handle("POST /profile/own-events", s.enableOwnEvents)
 	handle("POST /events/{id}/activate", s.activateDemo)
 	handle("POST /profile/avatar", s.uploadAvatar)
 	handle("GET /profile/avatar", s.profileAvatar)

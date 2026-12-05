@@ -69,7 +69,7 @@ func TestDefaultAffiliateLinksRegistrationAttributionAndCredit(t *testing.T) {
 	if readWallet().Available != 5000 {
 		t.Fatal("withdrawal reservation not deducted")
 	}
-	if got := s.referredBy(httptest.NewRequest("GET", "/", nil), "invalid"); got != "" {
+	if got := s.referrer(httptest.NewRequest("GET", "/", nil), "invalid", ""); got.ID != "" {
 		t.Fatal("invalid link attributed")
 	}
 }

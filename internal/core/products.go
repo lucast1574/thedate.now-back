@@ -20,7 +20,7 @@ func ProductFor(kind string) (Product, error) {
 }
 
 func UserCanCreate(kind string, u User) bool {
-	return (u.Product == "" || u.Product == kind) && ValidProductRole(kind, u.Role)
+	return !u.SharedAccessOnly && (u.Product == "" || u.Product == kind) && ValidProductRole(kind, u.Role)
 }
 func UserPortals(u User) []string {
 	result := []string{}

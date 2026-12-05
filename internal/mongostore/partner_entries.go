@@ -28,6 +28,9 @@ func (s Affiliates) ConvertPartner(ctx context.Context, e core.Event, q core.Che
 		}
 		old, exists := account.Entries[e.ID]
 		entry := core.PartnerEntry{EventID: e.ID, Kind: e.Kind, Title: e.Title, Amount: amount, AvailableAt: e.Payment.PaidAt.Add(core.PartnerHold)}
+		if q.Mode == "referral" {
+			entry.Source, entry.Title = "referral", ""
+		}
 		filter := bson.M{"_id": q.PartnerID}
 		if exists {
 			filter[key] = old

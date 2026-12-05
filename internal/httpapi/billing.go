@@ -70,6 +70,7 @@ func (s *server) checkout(w http.ResponseWriter, r *http.Request) {
 		bad(w, 409, "El pago con saldo está en proceso. Recarga para reconciliarlo.")
 		return
 	}
+	quote = core.WithReferral(quote, e.Kind, u)
 	product, _ := core.ProductFor(e.Kind)
 	amount, label := quote.Amount, product.Label
 	base := env("EVENT_STUDIO_URL", "https://crea.thedate.now")

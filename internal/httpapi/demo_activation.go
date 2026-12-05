@@ -21,6 +21,10 @@ func (s *server) activateDemo(w http.ResponseWriter, r *http.Request) {
 		bad(w, 404, "Demo not found")
 		return
 	}
+	if !core.UserCanCreate(e.Kind, u) {
+		bad(w, 403, "Account cannot create this event kind")
+		return
+	}
 	if !e.IsDemo {
 		reply(w, 200, e)
 		return

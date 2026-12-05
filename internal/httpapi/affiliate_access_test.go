@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestAffiliateAPIRequiresProfessionalRoleForItsProduct(t *testing.T) {
+func TestAffiliateWithdrawalRequiresOptInOrProfessionalRole(t *testing.T) {
 	db := testutil.Mongo(t)
 	for _, product := range []string{"wedding", "general"} {
 		s := &server{db: db, product: product, secret: []byte(strings.Repeat("x", 32))}
@@ -21,11 +21,11 @@ func TestAffiliateAPIRequiresProfessionalRoleForItsProduct(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			overview, withdrawal := 403, 403
+			withdrawal := 403
 			if core.ProfessionalFor(product, u) {
-				overview, withdrawal = 200, 400
+				withdrawal = 400
 			}
-			routeRequest(t, s, token, "GET", "/affiliates", "", overview)
+			routeRequest(t, s, token, "GET", "/affiliates", "", 200)
 			routeRequest(t, s, token, "POST", "/affiliates/withdrawals", `{}`, withdrawal)
 		}
 		if s.professionalAffiliate(core.User{Role: "admin"}) {

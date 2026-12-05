@@ -15,6 +15,7 @@ import (
 )
 
 type googleLoginInput struct {
+	InviteToken  string `json:"inviteToken"`
 	ReferralCode string `json:"referralCode"`
 	IDToken      string `json:"idToken"`
 	Portal       string `json:"portal"`
@@ -68,7 +69,12 @@ func (s *server) googleLogin(w http.ResponseWriter, r *http.Request) {
 	if err == mongo.ErrNoDocuments {
 		err = s.db.Collection("users").FindOne(r.Context(), bson.M{"email": email}).Decode(&u)
 		if err == mongo.ErrNoDocuments {
-			u = core.User{Mail: map[string]core.EmailDelivery{"welcome": core.PendingEmail(time.Now().UTC())}, Product: s.product, ReferredBy: s.referredBy(r, in.ReferralCode), ID: uuid.NewString(), Email: email, Name: name, Role: role, GoogleAuthoritative: authoritative, IdentityPolicy: 1, GoogleSub: payload.Subject, CreatedAt: time.Now().UTC()}
+			if !s.validRegistrationInvite(r, in.InviteToken, email) {
+				bad(w, 403, "Sign in with the invited email and a valid invitation")
+				return
+			}
+			referrer := s.referrer(r, in.ReferralCode, in.InviteToken)
+			u = core.User{SharedAccessOnly: in.InviteToken != "" && role == "user", ReferralSponsor: referrer.sponsor(), Mail: map[string]core.EmailDelivery{"welcome": core.PendingEmail(time.Now().UTC())}, Product: s.product, ReferredBy: referrer.ID, ID: uuid.NewString(), Email: email, Name: name, Role: role, GoogleAuthoritative: authoritative, IdentityPolicy: 1, GoogleSub: payload.Subject, CreatedAt: time.Now().UTC()}
 			if _, err = s.db.Collection("users").InsertOne(r.Context(), u); err != nil {
 				bad(w, 409, "Could not create Google account")
 				return
